@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../components/lostly_auth_layout.dart';
 import '../components/lostly_link_row.dart';
 import '../components/lostly_text_field.dart';
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatelessWidget {
@@ -28,7 +29,10 @@ class LoginScreen extends StatelessWidget {
         Align(
           alignment: Alignment.centerRight,
           child: TextButton(
-            onPressed: () {},
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
+            ),
             child: const Text('Zaboravljena lozinka?'),
           ),
         ),
