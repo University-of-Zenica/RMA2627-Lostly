@@ -1,0 +1,51 @@
+import 'package:flutter/material.dart';
+
+/// Text field with a label above it. Password fields get a show/hide button.
+class LostlyTextField extends StatefulWidget {
+  const LostlyTextField({
+    super.key,
+    required this.label,
+    required this.icon,
+    this.isPassword = false,
+    this.keyboardType,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool isPassword;
+  final TextInputType? keyboardType;
+
+  @override
+  State<LostlyTextField> createState() => _LostlyTextFieldState();
+}
+
+class _LostlyTextFieldState extends State<LostlyTextField> {
+  bool _hidden = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(widget.label, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 6),
+        TextField(
+          obscureText: widget.isPassword && _hidden,
+          keyboardType: widget.keyboardType,
+          decoration: InputDecoration(
+            prefixIcon: Icon(widget.icon),
+            suffixIcon: widget.isPassword
+                ? IconButton(
+                    tooltip: _hidden ? 'Prikaži lozinku' : 'Sakrij lozinku',
+                    icon: Icon(
+                      _hidden ? Icons.visibility : Icons.visibility_off,
+                    ),
+                    onPressed: () => setState(() => _hidden = !_hidden),
+                  )
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+}
