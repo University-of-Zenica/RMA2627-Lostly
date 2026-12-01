@@ -9,6 +9,10 @@ class LostlyTextField extends StatefulWidget {
     this.isPassword = false,
     this.keyboardType,
     this.hint,
+    this.controller,
+    this.validator,
+    this.textInputAction,
+    this.onFieldSubmitted,
   });
 
   final String label;
@@ -16,6 +20,10 @@ class LostlyTextField extends StatefulWidget {
   final bool isPassword;
   final TextInputType? keyboardType;
   final String? hint;
+  final TextEditingController? controller;
+  final FormFieldValidator<String>? validator;
+  final TextInputAction? textInputAction;
+  final ValueChanged<String>? onFieldSubmitted;
 
   @override
   State<LostlyTextField> createState() => _LostlyTextFieldState();
@@ -31,9 +39,13 @@ class _LostlyTextFieldState extends State<LostlyTextField> {
       children: [
         Text(widget.label, style: Theme.of(context).textTheme.labelLarge),
         const SizedBox(height: 6),
-        TextField(
+        TextFormField(
+          controller: widget.controller,
+          validator: widget.validator,
           obscureText: widget.isPassword && _hidden,
           keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
+          onFieldSubmitted: widget.onFieldSubmitted,
           decoration: InputDecoration(
             helperText: widget.hint,
             helperMaxLines: 2,

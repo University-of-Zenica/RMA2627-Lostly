@@ -1,22 +1,24 @@
-import 'dart:convert';
+import 'dart:io';
 
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
-import 'package:shelf_router/shelf_router.dart';
 
-void main() async {
-  final router = Router();
+import 'package:lostly_api/src/api.dart';
+import 'package:lostly_api/src/database_connection.dart';
 
-  router.get('/api/health', (Request request) {
-    return Response.ok(
-      jsonEncode({'status': 'ok', 'message': 'Lostly API is running'}),
-      headers: {'content-type': 'application/json'},
-    );
-  });
+Future<void> main() async {
+  final database = await openDatabase();
 
-  final handler = Pipeline().addMiddleware(logRequests()).addHandler(router);
+  final handler = Pipeline()
+      .addMiddleware(logRequests())
+      .addMiddleware(corsMiddleware())
+      .addHandler(LostlyApi(database).router.call);
 
-  final server = await shelf_io.serve(handler, '0.0.0.0', 8080);
+  final server = await shelf_io.serve(
+    handler,
+    environmentValue('SERVER_HOST', '0.0.0.0'),
+    int.parse(environmentValue('SERVER_PORT', '8080')),
+  );
 
-  print('Lostly API running on port ${server.port}');
+  stdout.writeln('Lostly API running on port ${server.port}');
 }

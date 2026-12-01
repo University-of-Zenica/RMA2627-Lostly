@@ -3,11 +3,71 @@ import 'package:flutter/material.dart';
 import '../components/lostly_auth_layout.dart';
 import '../components/lostly_link_row.dart';
 import '../components/lostly_text_field.dart';
+import '../models/lostly_user.dart';
+import '../services/lostly_api_service.dart';
 import 'forgot_password_screen.dart';
+import 'home_screen.dart';
 import 'register_screen.dart';
 
-class LoginScreen extends StatelessWidget {
-  const LoginScreen({super.key});
+class LoginScreen extends StatefulWidget {
+  const LoginScreen({super.key, this.apiService});
+
+  final LostlyApiService? apiService;
+
+  @override
+  State<LoginScreen> createState() => _LoginScreenState();
+}
+
+class _LoginScreenState extends State<LoginScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
+  late final LostlyApiService _api;
+  bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.apiService ?? LostlyApiService.shared;
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _isSubmitting = true);
+    try {
+      final user = await _api.login(
+        email: _emailController.text,
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      _openHome(user);
+    } on LostlyApiException catch (error) {
+      if (mounted) _showError(error.message);
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  void _openHome(LostlyUser user) {
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(
+        builder: (_) => HomeScreen(user: user, apiService: _api),
+      ),
+      (_) => false,
+    );
+  }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,16 +75,33 @@ class LoginScreen extends StatelessWidget {
       title: 'Dobro došli nazad',
       subtitle: 'Prijavite se da vidite svoje prijave, poklapanja i poruke.',
       children: [
-        const LostlyTextField(
-          label: 'Email',
-          icon: Icons.mail_outline,
-          keyboardType: TextInputType.emailAddress,
-        ),
-        const SizedBox(height: 18),
-        const LostlyTextField(
-          label: 'Lozinka',
-          icon: Icons.lock_outline,
-          isPassword: true,
+        Form(
+          key: _formKey,
+          child: Column(
+            children: [
+              LostlyTextField(
+                label: 'Email',
+                icon: Icons.mail_outline,
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                validator: (value) => value == null || !value.contains('@')
+                    ? 'Unesite ispravnu email adresu.'
+                    : null,
+              ),
+              const SizedBox(height: 18),
+              LostlyTextField(
+                label: 'Lozinka',
+                icon: Icons.lock_outline,
+                controller: _passwordController,
+                isPassword: true,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                validator: (value) =>
+                    value == null || value.isEmpty ? 'Unesite lozinku.' : null,
+              ),
+            ],
+          ),
         ),
         Align(
           alignment: Alignment.centerRight,
@@ -37,7 +114,15 @@ class LoginScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 32),
-        ElevatedButton(onPressed: () {}, child: const Text('Prijavi se')),
+        ElevatedButton(
+          onPressed: _isSubmitting ? null : _submit,
+          child: _isSubmitting
+              ? const SizedBox.square(
+                  dimension: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Prijavi se'),
+        ),
         const SizedBox(height: 12),
         LostlyLinkRow(
           question: 'Novi ste na Lostlyju?',
