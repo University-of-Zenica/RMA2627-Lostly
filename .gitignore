@@ -1,60 +1,171 @@
 
-# Miscellaneous
-*.class
-*.log
-*.pyc
-*.swp
-*.swo
-.DS_Store
-.atom/
-.history/
-.svn/
-migrate_working_dir/
+# ==========================================
+# ENVIRONMENT VARIABLES & SECRETS
+# ==========================================
 
-# IntelliJ / Android Studio
-*.iml
-*.ipr
-*.iws
-.idea/
-
-# VS Code
-# Keep this commented if you want to share workspace settings.
-#.vscode/
-
-# Flutter / Dart
-**/doc/api/
-.dart_tool/
-.flutter-plugins
-.flutter-plugins-dependencies
-.pub-cache/
-.pub/
-/build/
-/coverage/
-
-# Flutter generated files
-**/ios/Flutter/.last_build_id
-**/ios/Flutter/Generated.xcconfig
-**/ios/Flutter/flutter_export_environment.sh
-
-# Build logs
-.build/
-.buildlog/
-
-# Symbolication
-app.*.symbols
-
-# Obfuscation
-app.*.map.json
-
-# Android build artifacts
-/android/app/debug
-/android/app/profile
-/android/app/release
-
-# Widget Preview
-.widget_preview/
-
-# Local environment variables and secrets
 .env
 .env.*
 !.env.example
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+
+
+# ==========================================
+# FLUTTER / DART
+# ==========================================
+
+# Dart generated files
+.dart_tool/
+.packages
+.pub/
+.pub-cache/
+build/
+
+# Flutter generated files
+.flutter-plugins
+.flutter-plugins-dependencies
+.flutter-plugins
+.flutter-plugins-dependencies
+.flutter-plugins-dependencies
+.flutter-plugins
+.flutter-plugins-dependencies
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Flutter ephemeral files
+**/ephemeral/
+
+# Flutter generated platform files
+**/Generated.xcconfig
+**/flutter_export_environment.sh
+
+
+# ==========================================
+# ANDROID
+# ==========================================
+
+**/android/.gradle/
+**/android/captures/
+**/android/local.properties
+**/android/key.properties
+**/android/.cxx/
+**/android/app/debug/
+**/android/app/profile/
+**/android/app/release/
+
+
+# ==========================================
+# IOS / MACOS
+# ==========================================
+
+**/ios/Pods/
+**/ios/.symlinks/
+**/ios/Flutter/.last_build_id
+**/ios/Flutter/ephemeral/
+**/ios/Flutter/Generated.xcconfig
+
+**/macos/Pods/
+**/macos/Flutter/ephemeral/
+
+# Xcode
+**/DerivedData/
+**/xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.hmap
+
+
+# ==========================================
+# DART BACKEND
+# ==========================================
+
+# Generated Dart files
+**/.dart_tool/
+**/.packages
+**/build/
+
+# Keep pubspec.lock committed for reproducible builds.
+# Do not ignore pubspec.lock.
+
+
+# ==========================================
+# DATABASE / POSTGRESQL
+# ==========================================
+
+# Local PostgreSQL database files
+/database/data/
+/database/pgdata/
+
+# Database backups and exports
+/database/backups/
+*.dump
+*.backup
+*.bak
+*.sql.gz
+*.sql.zip
+*.dump.gz
+
+# Temporary database files
+/database/temp/
+
+
+# ==========================================
+# IDEs AND EDITORS
+# ==========================================
+
+# IntelliJ / Android Studio
+.idea/
+
+# VS Code local settings
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
+# Vim
+*.swp
+*.swo
+*~
+
+# Visual Studio
+.vs/
+
+
+# ==========================================
+# OPERATING SYSTEM
+# ==========================================
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+Desktop.ini
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+
+
+# ==========================================
+# LOGS AND TEMPORARY FILES
+# ==========================================
+
+*.log
+logs/
+tmp/
+temp/
+
+# Crash reports
+*.stackdump
+npm-debug.log*
+yarn-debug.log*
