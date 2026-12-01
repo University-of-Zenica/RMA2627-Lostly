@@ -1,0 +1,490 @@
+import 'package:flutter/material.dart';
+
+import '../theme/colors.dart';
+
+class WelcomeScreen extends StatelessWidget {
+  const WelcomeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: LostlyColors.canvas,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _BrandHeader(),
+              const SizedBox(height: 22),
+              const _ItemPreviews(),
+              const SizedBox(height: 20),
+              const Text(
+                'Nešto ste izgubili?\nNešto ste pronašli?',
+                style: TextStyle(
+                  color: LostlyColors.graphite,
+                  fontSize: 42,
+                  height: 1.02,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1,
+                  fontFamily: 'Barlow Condensed',
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Objavite za minut. Lostly povezuje prijave izgubljenih i '
+                'pronađenih predmeta i javi vam kad dvije lične stvari liče '
+                'na isti predmet.',
+                style: TextStyle(
+                  color: LostlyColors.mutedText,
+                  fontSize: 15,
+                  height: 1.45,
+                  fontFamily: 'Barlow',
+                ),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton(
+                onPressed: () {},
+                child: const Text('Kreiraj račun'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: () {},
+                child: const Text('Već imam račun'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const _BrandMark(),
+        const SizedBox(width: 10),
+        Text(
+          'Lostly',
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: LostlyColors.graphite,
+            fontSize: 28,
+            fontWeight: FontWeight.w900,
+            letterSpacing: -0.5,
+            fontFamily: 'Barlow Condensed',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _BrandMark extends StatelessWidget {
+  const _BrandMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return Transform.rotate(
+      angle: -0.2,
+      child: Container(
+        width: 25,
+        height: 34,
+        decoration: BoxDecoration(
+          color: LostlyColors.signal,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Align(
+          alignment: const Alignment(0, -0.35),
+          child: Container(
+            width: 8,
+            height: 8,
+            decoration: const BoxDecoration(
+              color: LostlyColors.graphite,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ItemPreviews extends StatelessWidget {
+  const _ItemPreviews();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 340,
+      width: double.infinity,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final cardWidth = constraints.maxWidth * 0.76;
+          final secondLeft = constraints.maxWidth * 0.23;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                top: 14,
+                left: 0,
+                width: cardWidth,
+                child: Transform.rotate(
+                  angle: -0.09,
+                  child: const _ItemCard(
+                    status: 'IZGUBLJENO',
+                    statusColor: LostlyColors.lost,
+                    itemName: 'Crni kožni novčanik',
+                    code: 'IZG-4K70',
+                    height: 150,
+                    itemLines: 1,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 178,
+                left: secondLeft,
+                width: cardWidth,
+                child: Transform.rotate(
+                  angle: 0.085,
+                  child: const _ItemCard(
+                    status: 'PRONAĐENO',
+                    statusColor: LostlyColors.found,
+                    itemName: 'Tamni novčanik,\nsmeđi kaiš',
+                    code: 'PRN-8M21',
+                    height: 160,
+                    itemLines: 2,
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _MatchConnectorPainter(
+                      cardWidth: cardWidth,
+                      secondLeft: secondLeft,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 10,
+                top: 294,
+                child: _MatchPill(width: constraints.maxWidth * 0.84),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ItemCard extends StatelessWidget {
+  const _ItemCard({
+    required this.status,
+    required this.statusColor,
+    required this.itemName,
+    required this.code,
+    required this.height,
+    required this.itemLines,
+  });
+
+  final String status;
+  final Color statusColor;
+  final String itemName;
+  final String code;
+  final double height;
+  final int itemLines;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      decoration: BoxDecoration(
+        color: LostlyColors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x1C000000),
+            blurRadius: 16,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(left: -20, top: height * 0.4, child: const _TicketNotch()),
+          Positioned(
+            right: -20,
+            top: height * 0.4,
+            child: const _TicketNotch(),
+          ),
+          Column(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: LostlyColors.itemIcon,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        color: Color(0xFF74654F),
+                        size: 31,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              status,
+                              style: const TextStyle(
+                                color: LostlyColors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.5,
+                                fontFamily: 'Barlow Condensed',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 7),
+                          Text(
+                            itemName,
+                            maxLines: itemLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: LostlyColors.graphite,
+                              fontSize: 15,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              fontFamily: 'Barlow',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              const _StitchedDivider(),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Text(
+                        code,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: LostlyColors.mutedText,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.6,
+                          fontFamily: 'Barlow Condensed',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TicketNotch extends StatelessWidget {
+  const _TicketNotch();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 16,
+      height: 16,
+      decoration: const BoxDecoration(
+        color: LostlyColors.canvas,
+        shape: BoxShape.circle,
+      ),
+    );
+  }
+}
+
+class _StitchedDivider extends StatelessWidget {
+  const _StitchedDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 2,
+      width: double.infinity,
+      child: CustomPaint(
+        painter: _DashedDividerPainter(color: const Color(0xFFD5D9DC)),
+      ),
+    );
+  }
+}
+
+class _MatchConnectorPainter extends CustomPainter {
+  const _MatchConnectorPainter({
+    required this.cardWidth,
+    required this.secondLeft,
+  });
+
+  final double cardWidth;
+  final double secondLeft;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(30, 48)
+      ..cubicTo(5, 96, 20, 196, secondLeft + 20, 218);
+    final paint = Paint()
+      ..color = LostlyColors.graphite
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(path, paint);
+    canvas.drawCircle(Offset(30, 48), 4, Paint()..color = LostlyColors.canvas);
+    canvas.drawCircle(
+      Offset(secondLeft + 20, 218),
+      4,
+      Paint()..color = LostlyColors.canvas,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MatchConnectorPainter oldDelegate) =>
+      oldDelegate.cardWidth != cardWidth ||
+      oldDelegate.secondLeft != secondLeft;
+}
+
+class _DashedDividerPainter extends CustomPainter {
+  const _DashedDividerPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5;
+    for (var x = 0.0; x < size.width; x += 5) {
+      canvas.drawLine(Offset(x, 1), Offset(x + 2.5, 1), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedDividerPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _MatchPill extends StatelessWidget {
+  const _MatchPill({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFE79A),
+        borderRadius: BorderRadius.circular(11),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x18000000),
+            blurRadius: 8,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: const Row(
+        children: [
+          _LinkedRingsMark(),
+          SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              '87% sličnosti, vjerovatno isti novčanik',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: LostlyColors.graphite,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                fontFamily: 'Barlow',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LinkedRingsMark extends StatelessWidget {
+  const _LinkedRingsMark();
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 20,
+      height: 18,
+      child: CustomPaint(
+        painter: _LinkedRingsPainter(color: LostlyColors.graphite),
+      ),
+    );
+  }
+}
+
+class _LinkedRingsPainter extends CustomPainter {
+  const _LinkedRingsPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..isAntiAlias = true;
+    canvas
+      ..drawOval(Rect.fromLTWH(1, 4, 11, 10), paint)
+      ..drawOval(Rect.fromLTWH(8, 4, 11, 10), paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LinkedRingsPainter oldDelegate) =>
+      oldDelegate.color != color;
+}

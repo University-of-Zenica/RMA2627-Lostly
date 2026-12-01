@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../screens/splash_screen.dart';
+import '../theme/theme.dart';
+
 class LostlyApp extends StatelessWidget {
   const LostlyApp({super.key});
 
@@ -8,7 +11,8 @@ class LostlyApp extends StatelessWidget {
     return MaterialApp(
       title: 'Lostly',
       debugShowCheckedModeBanner: false,
-      home: const Scaffold(body: Center(child: Text('Welcome to Lostly'))),
+      theme: LostlyTheme.light,
+      home: const SplashScreen(),
     );
   }
 }
