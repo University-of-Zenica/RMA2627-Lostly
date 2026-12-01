@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 
-import '../components/auth_layout.dart';
+import '../components/lostly_auth_layout.dart';
+import '../components/lostly_link_row.dart';
 import '../components/lostly_text_field.dart';
+import 'register_screen.dart';
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return AuthLayout(
+    return LostlyAuthLayout(
       title: 'Dobro došli nazad',
       subtitle: 'Prijavite se da vidite svoje prijave, poklapanja i poruke.',
       children: [
@@ -32,6 +34,15 @@ class LoginScreen extends StatelessWidget {
         ),
         const SizedBox(height: 32),
         ElevatedButton(onPressed: () {}, child: const Text('Prijavi se')),
+        const SizedBox(height: 12),
+        LostlyLinkRow(
+          question: 'Novi ste na Lostlyju?',
+          linkText: 'Kreirajte račun',
+          onPressed: () => Navigator.pushReplacement(
+            context,
+            MaterialPageRoute(builder: (_) => const RegisterScreen()),
+          ),
+        ),
       ],
     );
   }

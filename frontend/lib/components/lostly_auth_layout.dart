@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// Shared layout for the login and register screens.
-class AuthLayout extends StatelessWidget {
-  const AuthLayout({
+class LostlyAuthLayout extends StatelessWidget {
+  const LostlyAuthLayout({
     super.key,
     required this.title,
     required this.subtitle,

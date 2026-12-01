@@ -8,12 +8,14 @@ class LostlyTextField extends StatefulWidget {
     required this.icon,
     this.isPassword = false,
     this.keyboardType,
+    this.hint,
   });
 
   final String label;
   final IconData icon;
   final bool isPassword;
   final TextInputType? keyboardType;
+  final String? hint;
 
   @override
   State<LostlyTextField> createState() => _LostlyTextFieldState();
@@ -33,6 +35,8 @@ class _LostlyTextFieldState extends State<LostlyTextField> {
           obscureText: widget.isPassword && _hidden,
           keyboardType: widget.keyboardType,
           decoration: InputDecoration(
+            helperText: widget.hint,
+            helperMaxLines: 2,
             prefixIcon: Icon(widget.icon),
             suffixIcon: widget.isPassword
                 ? IconButton(
