@@ -279,6 +279,24 @@ class SearchFilters {
   final int? daysBack;
   final String? group;
   final double radiusKm;
+
+  SearchFilters copyWith({
+    String? status,
+    String? category,
+    int? daysBack,
+    String? group,
+    double? radiusKm,
+    bool clearStatus = false,
+    bool clearCategory = false,
+    bool clearDaysBack = false,
+    bool clearGroup = false,
+  }) => SearchFilters(
+    status: clearStatus ? null : status ?? this.status,
+    category: clearCategory ? null : category ?? this.category,
+    daysBack: clearDaysBack ? null : daysBack ?? this.daysBack,
+    group: clearGroup ? null : group ?? this.group,
+    radiusKm: radiusKm ?? this.radiusKm,
+  );
 }
 
 class SearchResultsScreen extends StatefulWidget {
@@ -319,26 +337,9 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     radiusKm: _filters.radiusKm,
   );
 
-  void _changeFilters({
-    String? status,
-    String? category,
-    int? daysBack,
-    String? group,
-    double? radiusKm,
-    bool statusChanged = false,
-    bool categoryChanged = false,
-    bool dateChanged = false,
-    bool groupChanged = false,
-    bool radiusChanged = false,
-  }) {
+  void _changeFilters(SearchFilters Function(SearchFilters) update) {
     setState(() {
-      _filters = SearchFilters(
-        status: statusChanged ? status : _filters.status,
-        category: categoryChanged ? category : _filters.category,
-        daysBack: dateChanged ? daysBack : _filters.daysBack,
-        group: groupChanged ? group : _filters.group,
-        radiusKm: radiusChanged ? radiusKm! : _filters.radiusKm,
-      );
+      _filters = update(_filters);
       _reports = _loadReports();
     });
   }
@@ -425,31 +426,36 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                       label: _filters.status == 'LOST'
                           ? 'Izgubljeno'
                           : 'Pronađeno',
-                      onRemove: () =>
-                          _changeFilters(status: null, statusChanged: true),
+                      onRemove: () => _changeFilters(
+                        (filters) => filters.copyWith(clearStatus: true),
+                      ),
                     ),
                   if (_filters.category != null)
                     _ActiveFilterChip(
                       label: _filters.category!,
-                      onRemove: () =>
-                          _changeFilters(category: null, categoryChanged: true),
+                      onRemove: () => _changeFilters(
+                        (filters) => filters.copyWith(clearCategory: true),
+                      ),
                     ),
                   if (_filters.daysBack != null)
                     _ActiveFilterChip(
                       label: _dateFilterLabel(_filters.daysBack!),
-                      onRemove: () =>
-                          _changeFilters(daysBack: null, dateChanged: true),
+                      onRemove: () => _changeFilters(
+                        (filters) => filters.copyWith(clearDaysBack: true),
+                      ),
                     ),
                   if (_filters.group != null)
                     _ActiveFilterChip(
                       label: _filters.group!,
-                      onRemove: () =>
-                          _changeFilters(group: null, groupChanged: true),
+                      onRemove: () => _changeFilters(
+                        (filters) => filters.copyWith(clearGroup: true),
+                      ),
                     ),
                   _ActiveFilterChip(
                     label: _formatRadius(_filters.radiusKm),
-                    onRemove: () =>
-                        _changeFilters(radiusKm: 50, radiusChanged: true),
+                    onRemove: () => _changeFilters(
+                      (filters) => filters.copyWith(radiusKm: 50),
+                    ),
                   ),
                 ],
               ),
@@ -885,13 +891,9 @@ class _SearchFiltersSheet extends StatefulWidget {
 }
 
 class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
-  late String? _status = widget.initialFilters.status;
-  late String? _category = widget.initialFilters.category;
-  late int? _daysBack = widget.initialFilters.daysBack;
-  late String? _group = widget.initialFilters.group;
-  late double _radiusKm = widget.initialFilters.radiusKm;
-  late Future<List<String>> _categories;
-  late Future<List<String>> _groups;
+  late SearchFilters _filters;
+  late final Future<List<String>> _categories;
+  late final Future<List<String>> _groups;
   int? _count;
   var _countRequest = 0;
   String? _error;
@@ -899,6 +901,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
   @override
   void initState() {
     super.initState();
+    _filters = widget.initialFilters;
     _categories = widget.api.getCategories();
     _groups = widget.api.getGroups();
     _refreshCount();
@@ -913,11 +916,11 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
     try {
       final reports = await widget.api.getReports(
         query: widget.query,
-        status: _status,
-        category: _category,
-        daysBack: _daysBack,
-        group: _group,
-        radiusKm: _radiusKm,
+        status: _filters.status,
+        category: _filters.category,
+        daysBack: _filters.daysBack,
+        group: _filters.group,
+        radiusKm: _filters.radiusKm,
       );
       if (mounted && requestId == _countRequest) {
         setState(() => _count = reports.length);
@@ -929,34 +932,8 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
     }
   }
 
-  void _change({
-    String? status,
-    String? category,
-    int? daysBack,
-    String? group,
-    double? radiusKm,
-    bool clear = false,
-    bool updateStatus = false,
-    bool updateCategory = false,
-    bool updateDate = false,
-    bool updateGroup = false,
-    bool updateRadius = false,
-  }) {
-    setState(() {
-      if (clear) {
-        _status = null;
-        _category = null;
-        _daysBack = null;
-        _group = null;
-        _radiusKm = 50;
-      } else {
-        if (updateStatus) _status = status;
-        if (updateCategory) _category = category;
-        if (updateDate) _daysBack = daysBack;
-        if (updateGroup) _group = group;
-        if (updateRadius) _radiusKm = radiusKm!;
-      }
-    });
+  void _change(SearchFilters Function(SearchFilters) update) {
+    setState(() => _filters = update(_filters));
     _refreshCount();
   }
 
@@ -997,7 +974,8 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => _change(clear: true),
+                    onPressed: () =>
+                        _change((_) => const SearchFilters(radiusKm: 50)),
                     child: const Text('Očisti sve'),
                   ),
                 ],
@@ -1015,9 +993,16 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                       ButtonSegment(value: 'LOST', label: Text('Izgubljeno')),
                       ButtonSegment(value: 'FOUND', label: Text('Pronađeno')),
                     ],
-                    selected: {_status},
-                    onSelectionChanged: (selected) =>
-                        _change(status: selected.first, updateStatus: true),
+                    selected: {_filters.status},
+                    onSelectionChanged: (selected) {
+                      final status = selected.first;
+                      _change(
+                        (filters) => filters.copyWith(
+                          status: status,
+                          clearStatus: status == null,
+                        ),
+                      );
+                    },
                     showSelectedIcon: false,
                   ),
                   const SizedBox(height: 22),
@@ -1044,12 +1029,14 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                           for (final category in snapshot.data!)
                             FilterChip(
                               label: Text(category),
-                              selected: _category == category,
+                              selected: _filters.category == category,
                               onSelected: (_) => _change(
-                                category: _category == category
-                                    ? null
-                                    : category,
-                                updateCategory: true,
+                                (filters) => filters.copyWith(
+                                  category: _filters.category == category
+                                      ? null
+                                      : category,
+                                  clearCategory: _filters.category == category,
+                                ),
                               ),
                             ),
                         ],
@@ -1070,10 +1057,12 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                       ])
                         ChoiceChip(
                           label: Text(label),
-                          selected: _daysBack == days,
+                          selected: _filters.daysBack == days,
                           onSelected: (_) => _change(
-                            daysBack: _daysBack == days ? null : days,
-                            updateDate: true,
+                            (filters) => filters.copyWith(
+                              daysBack: _filters.daysBack == days ? null : days,
+                              clearDaysBack: _filters.daysBack == days,
+                            ),
                           ),
                         ),
                     ],
@@ -1102,10 +1091,12 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                           for (final group in snapshot.data!)
                             ChoiceChip(
                               label: Text(group),
-                              selected: _group == group,
+                              selected: _filters.group == group,
                               onSelected: (_) => _change(
-                                group: _group == group ? null : group,
-                                updateGroup: true,
+                                (filters) => filters.copyWith(
+                                  group: _filters.group == group ? null : group,
+                                  clearGroup: _filters.group == group,
+                                ),
                               ),
                             ),
                         ],
@@ -1116,7 +1107,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                   Row(
                     children: [
                       const Expanded(child: _FilterHeading('Lokacija')),
-                      Text('U krugu od ${_formatRadius(_radiusKm)}'),
+                      Text('U krugu od ${_formatRadius(_filters.radiusKm)}'),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -1128,11 +1119,13 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                     ],
                   ),
                   Slider(
-                    value: _radiusKm,
+                    value: _filters.radiusKm,
                     min: 0.5,
                     max: 50,
                     divisions: 99,
-                    onChanged: (value) => setState(() => _radiusKm = value),
+                    onChanged: (value) => setState(
+                      () => _filters = _filters.copyWith(radiusKm: value),
+                    ),
                     onChangeEnd: (_) => _refreshCount(),
                   ),
                   const Row(
@@ -1159,16 +1152,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                     child: ElevatedButton(
                       onPressed: _count == null
                           ? null
-                          : () => Navigator.pop(
-                              context,
-                              SearchFilters(
-                                status: _status,
-                                category: _category,
-                                daysBack: _daysBack,
-                                group: _group,
-                                radiusKm: _radiusKm,
-                              ),
-                            ),
+                          : () => Navigator.pop(context, _filters),
                       child: Text(
                         _count == null
                             ? 'Učitavanje rezultata...'

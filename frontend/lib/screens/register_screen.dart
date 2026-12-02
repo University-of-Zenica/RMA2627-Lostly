@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../components/lostly_auth_layout.dart';
 import '../components/lostly_link_row.dart';
+import '../components/lostly_submit_button.dart';
 import '../components/lostly_text_field.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
@@ -22,15 +23,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  late final LostlyApiService _api;
   bool _acceptedTerms = false;
   bool _isSubmitting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _api = widget.apiService ?? LostlyApiService.shared;
-  }
+  LostlyApiService get _api => widget.apiService ?? LostlyApiService.shared;
 
   @override
   void dispose() {
@@ -135,14 +131,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
           checkColor: LostlyColors.signal,
         ),
         const SizedBox(height: 24),
-        ElevatedButton(
-          onPressed: _isSubmitting ? null : _submit,
-          child: _isSubmitting
-              ? const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Kreiraj račun'),
+        LostlySubmitButton(
+          isSubmitting: _isSubmitting,
+          onPressed: _submit,
+          label: 'Kreiraj račun',
         ),
         const SizedBox(height: 12),
         LostlyLinkRow(

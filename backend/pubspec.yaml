@@ -10,7 +10,6 @@ environment:
 dependencies:
   crypto: ^3.0.6
   dotenv: ^4.2.0
-  path: ^1.9.0
   postgres: ^3.7.0
   shelf: ^1.4.3
   shelf_router: ^1.1.5

@@ -258,6 +258,53 @@ void main() {
     expect(find.text('FER 2026'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('search filters can clear the selected report status', (
+    tester,
+  ) async {
+    final reportRequests = <Uri>[];
+    final api = LostlyApiService(
+      client: MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/reports':
+            reportRequests.add(request.url);
+            return _jsonResponse(200, {'reports': [], 'count': 0});
+          case '/api/categories':
+            return _jsonResponse(200, {'categories': []});
+          case '/api/groups':
+            return _jsonResponse(200, {'groups': []});
+          default:
+            return _jsonResponse(404, {'message': 'Not found'});
+        }
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SearchResultsScreen(
+          api: api,
+          user: const LostlyUser(
+            id: 'user-id',
+            name: 'Alden Camdzic',
+            email: 'alden@example.test',
+          ),
+          query: '',
+          filters: const SearchFilters(status: 'LOST'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(reportRequests.last.queryParameters['status'], 'LOST');
+
+    await tester.tap(find.byIcon(Icons.tune).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sve'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Prikaži 0 rezultata'));
+    await tester.pumpAndSettle();
+
+    expect(reportRequests.last.queryParameters.containsKey('status'), isFalse);
+  });
 }
 
 http.Response _jsonResponse(int statusCode, Map<String, Object?> body) =>

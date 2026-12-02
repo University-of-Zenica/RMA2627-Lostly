@@ -12,15 +12,7 @@ Future<void> main() async {
       'name VARCHAR(255) PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())',
     );
 
-    final migrations =
-        Directory('../database/migrations')
-            .listSync()
-            .whereType<File>()
-            .where((file) => file.path.toLowerCase().endsWith('.sql'))
-            .toList()
-          ..sort((left, right) => left.path.compareTo(right.path));
-
-    for (final migration in migrations) {
+    for (final migration in _sqlFilesIn('../database/migrations')) {
       final name = migration.uri.pathSegments.last;
       final applied = await database.execute(
         'SELECT 1 FROM schema_migrations WHERE name = \$1',
@@ -42,14 +34,7 @@ Future<void> main() async {
       stdout.writeln('Applied $name');
     }
 
-    final seeds =
-        Directory('../database/seeds')
-            .listSync()
-            .whereType<File>()
-            .where((file) => file.path.toLowerCase().endsWith('.sql'))
-            .toList()
-          ..sort((left, right) => left.path.compareTo(right.path));
-    for (final seed in seeds) {
+    for (final seed in _sqlFilesIn('../database/seeds')) {
       await database.execute(
         await seed.readAsString(),
         queryMode: QueryMode.simple,
@@ -60,6 +45,14 @@ Future<void> main() async {
     await database.close();
   }
 }
+
+List<File> _sqlFilesIn(String directory) =>
+    Directory(directory)
+        .listSync()
+        .whereType<File>()
+        .where((file) => file.path.toLowerCase().endsWith('.sql'))
+        .toList()
+      ..sort((left, right) => left.path.compareTo(right.path));
 
 Future<bool> _migrationObjectsExist(Session database, String sql) async {
   final tables = RegExp(

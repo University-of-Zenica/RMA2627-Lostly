@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../components/lostly_auth_layout.dart';
 import '../components/lostly_link_row.dart';
+import '../components/lostly_submit_button.dart';
 import '../components/lostly_text_field.dart';
 import '../models/lostly_user.dart';
 import '../services/lostly_api_service.dart';
@@ -22,14 +23,9 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  late final LostlyApiService _api;
   bool _isSubmitting = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _api = widget.apiService ?? LostlyApiService.shared;
-  }
+  LostlyApiService get _api => widget.apiService ?? LostlyApiService.shared;
 
   @override
   void dispose() {
@@ -114,14 +110,10 @@ class _LoginScreenState extends State<LoginScreen> {
           ),
         ),
         const SizedBox(height: 32),
-        ElevatedButton(
-          onPressed: _isSubmitting ? null : _submit,
-          child: _isSubmitting
-              ? const SizedBox.square(
-                  dimension: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Prijavi se'),
+        LostlySubmitButton(
+          isSubmitting: _isSubmitting,
+          onPressed: _submit,
+          label: 'Prijavi se',
         ),
         const SizedBox(height: 12),
         LostlyLinkRow(
