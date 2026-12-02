@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:postgres/postgres.dart';
 
-import 'package:lostly_api/src/database_connection.dart';
+import 'package:lostly_api/backend.dart';
 
 Future<void> main() async {
   final database = await openDatabase();

@@ -3,8 +3,7 @@ import 'dart:io';
 import 'package:shelf/shelf.dart';
 import 'package:shelf/shelf_io.dart' as shelf_io;
 
-import 'package:lostly_api/src/api.dart';
-import 'package:lostly_api/src/database_connection.dart';
+import 'package:lostly_api/backend.dart';
 
 Future<void> main() async {
   final database = await openDatabase();
@@ -12,7 +11,7 @@ Future<void> main() async {
   final handler = Pipeline()
       .addMiddleware(logRequests())
       .addMiddleware(corsMiddleware())
-      .addHandler(LostlyApi(database).router.call);
+      .addHandler(createApiHandler(database));
 
   final server = await shelf_io.serve(
     handler,

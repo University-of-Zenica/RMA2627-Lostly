@@ -1,3 +1,25 @@
-int calculate() {
-  return 6 * 7;
-}
+export 'config/database_connection.dart';
+export 'middleware/cors_middleware.dart';
+
+import 'package:postgres/postgres.dart';
+import 'package:shelf/shelf.dart';
+
+import 'controllers/auth_controller.dart';
+import 'controllers/catalog_controller.dart';
+import 'controllers/health_controller.dart';
+import 'controllers/match_controller.dart';
+import 'controllers/report_controller.dart';
+import 'repositories/auth_repository.dart';
+import 'repositories/catalog_repository.dart';
+import 'repositories/match_repository.dart';
+import 'repositories/report_repository.dart';
+import 'routes/api_routes.dart';
+import 'services/auth_service.dart';
+
+Handler createApiHandler(Connection database) => ApiRoutes(
+  healthController: HealthController(),
+  authController: AuthController(AuthService(AuthRepository(database))),
+  catalogController: CatalogController(CatalogRepository(database)),
+  reportController: ReportController(ReportRepository(database)),
+  matchController: MatchController(MatchRepository(database)),
+).router.call;

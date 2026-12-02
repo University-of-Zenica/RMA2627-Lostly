@@ -1,4 +1,4 @@
-import 'package:lostly_api/src/password_hasher.dart';
+import 'package:lostly_api/services/password_hasher.dart';
 import 'package:test/test.dart';
 
 void main() {
