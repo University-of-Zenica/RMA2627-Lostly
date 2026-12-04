@@ -10,6 +10,8 @@ class ItemReport {
     required this.group,
     required this.reporter,
     required this.photoUrl,
+    this.status = 'OPEN',
+    this.closedReason,
   });
 
   final String id;
@@ -22,8 +24,32 @@ class ItemReport {
   final String? group;
   final String reporter;
   final String? photoUrl;
+  final String status;
+  final String? closedReason;
 
   bool get isFound => type == 'FOUND';
+  bool get isClosed => status == 'CLOSED';
+
+  ItemReport copyWith({
+    String? title,
+    String? description,
+    String? location,
+    bool clearDescription = false,
+    bool clearLocation = false,
+  }) => ItemReport(
+    id: id,
+    title: title ?? this.title,
+    description: clearDescription ? null : description ?? this.description,
+    type: type,
+    createdAt: createdAt,
+    location: clearLocation ? null : location ?? this.location,
+    category: category,
+    group: group,
+    reporter: reporter,
+    photoUrl: photoUrl,
+    status: status,
+    closedReason: closedReason,
+  );
 
   factory ItemReport.fromJson(Map<String, dynamic> json) => ItemReport(
     id: json['id'] as String,
@@ -36,5 +62,7 @@ class ItemReport {
     group: json['group'] as String?,
     reporter: json['reporter'] as String,
     photoUrl: json['photoUrl'] as String?,
+    status: json['status'] as String? ?? 'OPEN',
+    closedReason: json['closedReason'] as String?,
   );
 }

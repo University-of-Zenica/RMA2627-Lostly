@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
+import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.user, this.apiService});
@@ -255,11 +257,26 @@ class _HomeScreenState extends State<HomeScreen> {
         icon: const Icon(Icons.add),
         label: const Text('Prijavi predmet'),
       ),
-      bottomNavigationBar: _LostlyNavigation(
-        userName: widget.user.name,
-        onUnavailable: (label) =>
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text('$label uskoro stiže.'))),
+      bottomNavigationBar: LostlyNavigation(
+        selectedIndex: 0,
+        onDestinationSelected: (index) {
+          if (index == 4) {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ProfileScreen(user: widget.user, apiService: _api),
+              ),
+            );
+          } else if (index != 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  '${const ['Početna', 'Mapa', 'Zajednice', 'Poruke'][index]} uskoro stiže.',
+                ),
+              ),
+            );
+          }
+        },
       ),
     );
   }
@@ -532,11 +549,26 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: _LostlyNavigation(
-        userName: widget.user.name,
-        onUnavailable: (label) =>
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text('$label uskoro stiže.'))),
+      bottomNavigationBar: LostlyNavigation(
+        selectedIndex: 0,
+        onDestinationSelected: (index) {
+          if (index == 4) {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ProfileScreen(user: widget.user, apiService: widget.api),
+              ),
+            );
+          } else if (index != 0) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  '${const ['Početna', 'Mapa', 'Zajednice', 'Poruke'][index]} uskoro stiže.',
+                ),
+              ),
+            );
+          }
+        },
       ),
     );
   }
@@ -1179,55 +1211,6 @@ class _FilterHeading extends StatelessWidget {
   Widget build(BuildContext context) => Text(
     text,
     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-  );
-}
-
-class _LostlyNavigation extends StatelessWidget {
-  const _LostlyNavigation({
-    required this.userName,
-    required this.onUnavailable,
-  });
-
-  final String userName;
-  final ValueChanged<String> onUnavailable;
-
-  @override
-  Widget build(BuildContext context) => NavigationBar(
-    selectedIndex: 0,
-    height: 72,
-    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-    onDestinationSelected: (index) {
-      if (index != 0) {
-        onUnavailable(
-          const ['Početna', 'Mapa', 'Zajednice', 'Poruke', 'Profil'][index],
-        );
-      }
-    },
-    destinations: [
-      const NavigationDestination(
-        icon: Icon(Icons.home_outlined),
-        label: 'Početna',
-      ),
-      const NavigationDestination(
-        icon: Icon(Icons.map_outlined),
-        label: 'Mapa',
-      ),
-      NavigationDestination(
-        icon: const Icon(Icons.groups_outlined),
-        label: 'Zajednice',
-      ),
-      NavigationDestination(
-        icon: const Icon(Icons.chat_bubble_outline),
-        label: 'Poruke',
-      ),
-      NavigationDestination(
-        icon: Tooltip(
-          message: userName,
-          child: const Icon(Icons.person_outline),
-        ),
-        label: 'Profil',
-      ),
-    ],
   );
 }
 

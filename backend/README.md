@@ -13,3 +13,22 @@ The backend is a Shelf REST API. Its code is organized by responsibility under
 
 Run the API from `backend/` with `dart run bin/server.dart`. Apply database
 migrations and seed data with `dart run bin/setup_database.dart`.
+
+Set `JWT_SECRET` in the backend environment (at least 32 bytes) before starting
+the API. Authentication returns a 24-hour HS256 bearer token. Profile and
+user-owned report endpoints require that token.
+
+In PowerShell, generate a random key for the current terminal before running
+the server:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+$env:JWT_SECRET = [Convert]::ToBase64String($bytes)
+$rng.Dispose()
+dart run bin/server.dart
+```
+
+For reuse across terminals, put the generated value in the ignored `backend/.env`
+file as `JWT_SECRET=<value>`.

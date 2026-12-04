@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/config.dart';
@@ -23,15 +24,84 @@ class MatchSummary {
   final String group;
 }
 
+class ProfileSummary {
+  const ProfileSummary({
+    required this.communities,
+    required this.incidents,
+    required this.returned,
+  });
+
+  final int communities;
+  final int incidents;
+  final int returned;
+}
+
+class ReportMatch {
+  const ReportMatch({
+    required this.id,
+    required this.score,
+    required this.title,
+    required this.location,
+    required this.reporter,
+    required this.status,
+    required this.requestStatus,
+    required this.requester,
+  });
+
+  final String id;
+  final double? score;
+  final String title;
+  final String? location;
+  final String reporter;
+  final String status;
+  final String? requestStatus;
+  final String? requester;
+
+  factory ReportMatch.fromJson(Map<String, dynamic> json) => ReportMatch(
+    id: json['id'] as String,
+    score: (json['score'] as num?)?.toDouble(),
+    title: json['title'] as String,
+    location: json['location'] as String?,
+    reporter: json['reporter'] as String,
+    status: json['status'] as String,
+    requestStatus: json['requestStatus'] as String?,
+    requester: json['requester'] as String?,
+  );
+}
+
+abstract interface class AuthStorage {
+  Future<String?> read();
+  Future<void> write(String value);
+  Future<void> clear();
+}
+
+class _SecureAuthStorage implements AuthStorage {
+  static const _key = 'lostly_session';
+
+  final _storage = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read() => _storage.read(key: _key);
+
+  @override
+  Future<void> write(String value) => _storage.write(key: _key, value: value);
+
+  @override
+  Future<void> clear() => _storage.delete(key: _key);
+}
+
 class LostlyApiService {
   static final shared = LostlyApiService();
 
-  LostlyApiService({http.Client? client})
+  LostlyApiService({http.Client? client, AuthStorage? authStorage})
     : _client = client ?? http.Client(),
-      _baseUri = Uri.parse(AppConfig.apiBaseUrl);
+      _baseUri = Uri.parse(AppConfig.apiBaseUrl),
+      _authStorage = authStorage ?? _SecureAuthStorage();
 
   final http.Client _client;
   final Uri _baseUri;
+  final AuthStorage _authStorage;
+  String? _accessToken;
 
   Future<LostlyUser> register({
     required String name,
@@ -43,7 +113,7 @@ class LostlyApiService {
       '/auth/register',
       body: {'name': name, 'email': email, 'password': password},
     );
-    return LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
+    return _acceptAuthentication(json);
   }
 
   Future<LostlyUser> login({
@@ -55,7 +125,39 @@ class LostlyApiService {
       '/auth/login',
       body: {'email': email, 'password': password},
     );
-    return LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
+    return _acceptAuthentication(json);
+  }
+
+  Future<LostlyUser> updateProfile({required String name}) async {
+    final json = await _request('PATCH', '/users/me', body: {'name': name});
+    final user = LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
+    final token = _accessToken;
+    if (token != null) await _saveSession(token, user);
+    return user;
+  }
+
+  Future<LostlyUser?> restoreSession() async {
+    final saved = await _authStorage.read();
+    if (saved == null) return null;
+
+    try {
+      final session = jsonDecode(saved);
+      if (session is! Map<String, dynamic> ||
+          session['token'] is! String ||
+          (session['token'] as String).isEmpty ||
+          session['user'] is! Map<String, dynamic>) {
+        throw const FormatException('Invalid saved session.');
+      }
+      final user = LostlyUser.fromJson(session['user'] as Map<String, dynamic>);
+      _accessToken = session['token'] as String;
+      return user;
+    } on FormatException {
+      await _clearSession();
+      return null;
+    } on TypeError {
+      await _clearSession();
+      return null;
+    }
   }
 
   Future<List<String>> getCategories() async {
@@ -106,6 +208,57 @@ class LostlyApiService {
     );
   }
 
+  Future<List<ItemReport>> getMyReports() async {
+    final json = await _request('GET', '/users/me/reports');
+    return (json['reports'] as List<dynamic>)
+        .map((report) => ItemReport.fromJson(report as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ProfileSummary> getProfileSummary() async {
+    final json = await _request('GET', '/users/me/summary');
+    return ProfileSummary(
+      communities: json['communities'] as int,
+      incidents: json['incidents'] as int,
+      returned: json['returned'] as int,
+    );
+  }
+
+  Future<List<ReportMatch>> getReportMatches(String reportId) async {
+    final json = await _request('GET', '/reports/$reportId/matches');
+    return (json['matches'] as List<dynamic>)
+        .map((match) => ReportMatch.fromJson(match as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> closeReport({
+    required String reportId,
+    required String reason,
+  }) async {
+    await _request(
+      'POST',
+      '/reports/$reportId/close',
+      body: {'reason': reason},
+    );
+  }
+
+  Future<void> flagPotentialTheft(String reportId) async {
+    await _request('POST', '/reports/$reportId/incident', body: {});
+  }
+
+  Future<void> updateReport({
+    required String reportId,
+    required String title,
+    required String? description,
+    required String? location,
+  }) async {
+    await _request(
+      'PATCH',
+      '/reports/$reportId',
+      body: {'title': title, 'description': description, 'location': location},
+    );
+  }
+
   Uri _uri(String path, [Map<String, String> parameters = const {}]) =>
       _baseUri.replace(
         path: '${_baseUri.path}$path',
@@ -124,20 +277,21 @@ class LostlyApiService {
     Map<String, Object?>? body,
   }) async {
     try {
-      final response =
-          await (method == 'GET'
-                  ? _client.get(uri)
-                  : _client.post(
-                      uri,
-                      headers: {'content-type': 'application/json'},
-                      body: jsonEncode(body),
-                    ))
-              .timeout(const Duration(seconds: 12));
+      final headers = <String, String>{
+        if (body != null) 'content-type': 'application/json',
+        if (_accessToken != null) 'authorization': 'Bearer $_accessToken',
+      };
+      final response = await switch (method) {
+        'GET' => _client.get(uri, headers: headers),
+        'PATCH' => _client.patch(uri, headers: headers, body: jsonEncode(body)),
+        _ => _client.post(uri, headers: headers, body: jsonEncode(body)),
+      }.timeout(const Duration(seconds: 12));
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) {
         throw const LostlyApiException('Server je vratio neispravan odgovor.');
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == 401) await _clearSession();
         throw LostlyApiException(
           decoded['message'] as String? ?? 'Zahtjev nije uspio.',
         );
@@ -154,5 +308,24 @@ class LostlyApiService {
     } on FormatException {
       throw const LostlyApiException('Server je vratio neispravan odgovor.');
     }
+  }
+
+  Future<LostlyUser> _acceptAuthentication(Map<String, dynamic> json) async {
+    final token = json['token'];
+    if (token is! String || token.isEmpty) {
+      throw const LostlyApiException('Server nije vratio token za prijavu.');
+    }
+    final user = LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
+    await _saveSession(token, user);
+    _accessToken = token;
+    return user;
+  }
+
+  Future<void> _saveSession(String token, LostlyUser user) =>
+      _authStorage.write(jsonEncode({'token': token, 'user': user.toJson()}));
+
+  Future<void> _clearSession() async {
+    _accessToken = null;
+    await _authStorage.clear();
   }
 }

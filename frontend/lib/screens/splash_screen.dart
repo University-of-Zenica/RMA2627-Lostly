@@ -1,12 +1,17 @@
 import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'home_screen.dart';
 import 'welcome_screen.dart';
 
 class SplashScreen extends StatefulWidget {
-  const SplashScreen({super.key});
+  const SplashScreen({super.key, this.apiService});
+
+  final LostlyApiService? apiService;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -21,17 +26,28 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     _splashController =
         AnimationController(
-          vsync: this,
-          duration: const Duration(milliseconds: 2500),
-        )
+            vsync: this,
+            duration: const Duration(milliseconds: 2500),
+          )
           ..addStatusListener(_handleSplashStatus)
           ..forward();
   }
 
   void _handleSplashStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed || !mounted) return;
+    unawaited(_openNextScreen());
+  }
+
+  Future<void> _openNextScreen() async {
+    final api = widget.apiService ?? LostlyApiService.shared;
+    final user = await api.restoreSession();
+    if (!mounted) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const WelcomeScreen()),
+      MaterialPageRoute<void>(
+        builder: (_) => user == null
+            ? const WelcomeScreen()
+            : HomeScreen(user: user, apiService: api),
+      ),
     );
   }
 
@@ -240,10 +256,7 @@ class _DashedLinePainter extends CustomPainter {
 }
 
 class _LoadingIndicator extends StatelessWidget {
-  const _LoadingIndicator({
-    required this.scale,
-    required this.progress,
-  });
+  const _LoadingIndicator({required this.scale, required this.progress});
 
   final double scale;
   final Animation<double> progress;

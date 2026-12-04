@@ -10,7 +10,78 @@ import 'package:lostly/screens/login_screen.dart';
 import 'package:lostly/screens/register_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 
+import 'helpers/memory_auth_storage.dart';
+
 void main() {
+  test('authenticated profile and report requests include the JWT', () async {
+    final requests = <http.Request>[];
+    final api = LostlyApiService(
+      authStorage: MemoryAuthStorage(),
+      client: MockClient((request) async {
+        requests.add(request);
+        switch (request.url.path) {
+          case '/api/auth/login':
+            return _jsonResponse(200, {
+              'token': 'signed.jwt.token',
+              'user': {
+                'id': 'user-id',
+                'name': 'Alden Camdzic',
+                'email': 'alden@example.test',
+              },
+            });
+          case '/api/users/me/reports':
+            return _jsonResponse(200, {'reports': []});
+          case '/api/users/me/summary':
+            return _jsonResponse(200, {
+              'communities': 2,
+              'incidents': 1,
+              'returned': 1,
+            });
+          case '/api/reports/report-id/matches':
+            return _jsonResponse(200, {'matches': []});
+          case '/api/users/me':
+            return _jsonResponse(200, {
+              'user': {
+                'id': 'user-id',
+                'name': 'Updated Name',
+                'email': 'alden@example.test',
+              },
+            });
+          default:
+            return _jsonResponse(200, {'updated': true});
+        }
+      }),
+    );
+
+    await api.login(email: 'alden@example.test', password: 'password123');
+    await api.getMyReports();
+    await api.getProfileSummary();
+    await api.getReportMatches('report-id');
+    await api.updateProfile(name: 'Updated Name');
+    await api.closeReport(reportId: 'report-id', reason: 'FOUND_MYSELF');
+    await api.flagPotentialTheft('report-id');
+    await api.updateReport(
+      reportId: 'report-id',
+      title: 'Updated report',
+      description: null,
+      location: null,
+    );
+
+    expect(requests.first.headers['authorization'], isNull);
+    expect(
+      requests
+          .skip(1)
+          .every(
+            (request) =>
+                request.headers['authorization'] == 'Bearer signed.jwt.token',
+          ),
+      isTrue,
+    );
+    expect(requests[5].url.path, '/api/reports/report-id/close');
+    expect(jsonDecode(requests[5].body), {'reason': 'FOUND_MYSELF'});
+    expect(requests[7].method, 'PATCH');
+  });
+
   test('search filters are sent to the reports API', () async {
     late Uri requestUri;
     final api = LostlyApiService(
@@ -90,14 +161,153 @@ void main() {
     expect(find.byType(SearchResultsScreen), findsOneWidget);
   });
 
-  testWidgets('a successful login replaces auth with the database home feed', (
+  testWidgets('the centralized profile destination opens the profile screen', (
     tester,
   ) async {
     final api = LostlyApiService(
       client: MockClient((request) async {
         switch (request.url.path) {
+          case '/api/reports':
+            return _jsonResponse(200, {'reports': [], 'count': 0});
+          case '/api/matches/summary':
+            return _jsonResponse(200, {'count': 0, 'group': ''});
+          case '/api/users/me/reports':
+            return _jsonResponse(200, {'reports': []});
+          case '/api/users/me/summary':
+            return _jsonResponse(200, {
+              'communities': 0,
+              'incidents': 0,
+              'returned': 0,
+            });
+          default:
+            return _jsonResponse(404, {'message': 'Not found'});
+        }
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          user: const LostlyUser(
+            id: 'user-id',
+            name: 'Alden Camdzic',
+            email: 'alden@example.test',
+          ),
+          apiService: api,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Alden Camdzic'), findsOneWidget);
+    expect(find.text('Uredi profil'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a profile report can be closed and moves to closed history', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(430, 932);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var closed = false;
+    String? closeReason;
+    final api = LostlyApiService(
+      client: MockClient((request) async {
+        switch (request.url.path) {
+          case '/api/reports':
+            return _jsonResponse(200, {'reports': [], 'count': 0});
+          case '/api/matches/summary':
+            return _jsonResponse(200, {'count': 0, 'group': ''});
+          case '/api/users/me/reports':
+            return _jsonResponse(200, {
+              'reports': [
+                {
+                  'id': '00000000-0000-4000-8000-000000000401',
+                  'title': 'Crni kožni novčanik',
+                  'description': 'Opis predmeta',
+                  'type': 'LOST',
+                  'createdAt': DateTime.now().toIso8601String(),
+                  'location': 'Baščaršija',
+                  'category': 'Novčanici i torbe',
+                  'group': null,
+                  'reporter': 'Alden Camdzic',
+                  'photoUrl': null,
+                  'status': closed ? 'CLOSED' : 'OPEN',
+                  'closedReason': closed ? closeReason : null,
+                },
+              ],
+            });
+          case '/api/users/me/summary':
+            return _jsonResponse(200, {
+              'communities': 0,
+              'incidents': 0,
+              'returned': closed && closeReason == 'RETURNED_THROUGH_LOSTLY'
+                  ? 1
+                  : 0,
+            });
+          case '/api/reports/00000000-0000-4000-8000-000000000401/matches':
+            return _jsonResponse(200, {'matches': []});
+          case '/api/reports/00000000-0000-4000-8000-000000000401/close':
+            closed = true;
+            closeReason = jsonDecode(request.body)['reason'] as String;
+            return _jsonResponse(200, {
+              'status': 'CLOSED',
+              'closedReason': closeReason,
+            });
+          default:
+            return _jsonResponse(404, {'message': 'Not found'});
+        }
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HomeScreen(
+          user: const LostlyUser(
+            id: 'user-id',
+            name: 'Alden Camdzic',
+            email: 'alden@example.test',
+          ),
+          apiService: api,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Crni kožni novčanik'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Zatvori prijavu').first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Pronašao/la sam ga sam/a'));
+    await tester.tap(find.text('Zatvori prijavu').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Zatvorene 1'), findsOneWidget);
+    expect(find.text('Vraćen'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a successful login replaces auth with the database home feed', (
+    tester,
+  ) async {
+    final api = LostlyApiService(
+      authStorage: MemoryAuthStorage(),
+      client: MockClient((request) async {
+        switch (request.url.path) {
           case '/api/auth/login':
             return _jsonResponse(200, {
+              'token': 'test.jwt.token',
               'user': {
                 'id': 'user-id',
                 'name': 'Alden Camdzic',
@@ -125,6 +335,10 @@ void main() {
 
     expect(find.text('Izgubljeno i pronađeno'), findsOneWidget);
     expect(find.byType(LoginScreen), findsNothing);
+    expect(
+      ModalRoute.of(tester.element(find.byType(HomeScreen)))!.settings.name,
+      isNull,
+    );
   });
 
   testWidgets('register screen requires accepting terms before sending data', (
@@ -174,12 +388,71 @@ void main() {
     );
   });
 
+  test(
+    'a saved login can be restored and reused for authenticated requests',
+    () async {
+      final storage = MemoryAuthStorage();
+      final requests = <http.Request>[];
+      final api = LostlyApiService(
+        authStorage: storage,
+        client: MockClient((request) async {
+          requests.add(request);
+          if (request.url.path == '/api/auth/login') {
+            return _jsonResponse(200, {
+              'token': 'saved.jwt.token',
+              'user': {
+                'id': 'user-id',
+                'name': 'Alden Camdzic',
+                'email': 'alden@example.test',
+              },
+            });
+          }
+          return _jsonResponse(200, {'reports': []});
+        }),
+      );
+
+      await api.login(email: 'alden@example.test', password: 'password123');
+
+      final restoredApi = LostlyApiService(
+        authStorage: storage,
+        client: MockClient((request) async {
+          requests.add(request);
+          return _jsonResponse(200, {'reports': []});
+        }),
+      );
+      final user = await restoredApi.restoreSession();
+      await restoredApi.getMyReports();
+
+      expect(user?.name, 'Alden Camdzic');
+      expect(requests.last.headers['authorization'], 'Bearer saved.jwt.token');
+    },
+  );
+
+  test('an expired session is cleared when the API rejects its token', () async {
+    final storage = MemoryAuthStorage()
+      ..value =
+          '{"token":"expired.jwt.token","user":{"id":"user-id","name":"Alden Camdzic","email":"alden@example.test"}}';
+    final api = LostlyApiService(
+      authStorage: storage,
+      client: MockClient(
+        (_) async => _jsonResponse(401, {'message': 'Unauthorized'}),
+      ),
+    );
+
+    await api.restoreSession();
+    await expectLater(api.getMyReports(), throwsA(isA<LostlyApiException>()));
+
+    expect(await storage.read(), isNull);
+  });
+
   testWidgets('a successful registration opens the home feed', (tester) async {
     final api = LostlyApiService(
+      authStorage: MemoryAuthStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/auth/register':
             return _jsonResponse(201, {
+              'token': 'test.jwt.token',
               'user': {
                 'id': 'new-user-id',
                 'name': 'Alden Camdzic',
@@ -215,6 +488,7 @@ void main() {
     tester,
   ) async {
     final api = LostlyApiService(
+      authStorage: MemoryAuthStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/reports':

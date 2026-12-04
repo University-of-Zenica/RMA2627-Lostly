@@ -62,4 +62,108 @@ class ReportController {
     );
     return jsonResponse(200, {'reports': reports, 'count': reports.length});
   }
+
+  Future<Response> mine(Request request) async {
+    final userId = request.context['userId']! as String;
+    final reports = await _repository.userReports(userId);
+    return jsonResponse(200, {'reports': reports});
+  }
+
+  Future<Response> summary(Request request) async {
+    final userId = request.context['userId']! as String;
+    return jsonResponse(200, await _repository.userSummary(userId));
+  }
+
+  Future<Response> matches(Request request, String reportId) async {
+    if (!_isUuid(reportId)) {
+      return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
+    }
+    final matches = await _repository.reportMatches(
+      reportId: reportId,
+      userId: request.context['userId']! as String,
+    );
+    return jsonResponse(200, {'matches': matches});
+  }
+
+  Future<Response> close(Request request, String reportId) async {
+    if (!_isUuid(reportId)) {
+      return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
+    }
+    final body = await requestBody(request);
+    const reasons = {
+      'RETURNED_THROUGH_LOSTLY',
+      'FOUND_MYSELF',
+      'NO_LONGER_LOOKING',
+    };
+    final reason = stringValue(body?['reason']);
+    if (reason == null || !reasons.contains(reason)) {
+      return jsonResponse(422, {'message': 'Odaberite razlog zatvaranja.'});
+    }
+
+    final userId = request.context['userId']! as String;
+    final closed = await _repository.closeReport(
+      reportId: reportId,
+      userId: userId,
+      reason: reason,
+    );
+    if (!closed) {
+      return jsonResponse(404, {'message': 'Otvorena prijava nije pronađena.'});
+    }
+    return jsonResponse(200, {'status': 'CLOSED', 'closedReason': reason});
+  }
+
+  Future<Response> update(Request request, String reportId) async {
+    if (!_isUuid(reportId)) {
+      return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
+    }
+    final body = await requestBody(request);
+    final title = stringValue(body?['title'])?.trim();
+    final rawDescription = body?['description'];
+    final rawLocation = body?['location'];
+    if (title == null ||
+        title.isEmpty ||
+        title.length > 180 ||
+        (rawDescription != null &&
+            (rawDescription is! String || rawDescription.length > 5000)) ||
+        (rawLocation != null &&
+            (rawLocation is! String || rawLocation.length > 180))) {
+      return jsonResponse(422, {'message': 'Provjerite unesene podatke.'});
+    }
+    final description = rawDescription is String ? rawDescription : null;
+    final location = rawLocation is String ? rawLocation : null;
+
+    final userId = request.context['userId']! as String;
+    final updated = await _repository.updateReport(
+      reportId: reportId,
+      userId: userId,
+      title: title,
+      description: description,
+      location: location,
+    );
+    if (!updated) {
+      return jsonResponse(404, {'message': 'Otvorena prijava nije pronađena.'});
+    }
+    return jsonResponse(200, {'updated': true});
+  }
+
+  Future<Response> flagPotentialTheft(Request request, String reportId) async {
+    if (!_isUuid(reportId)) {
+      return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
+    }
+    final userId = request.context['userId']! as String;
+    final flagged = await _repository.flagPotentialTheft(
+      reportId: reportId,
+      userId: userId,
+    );
+    if (!flagged) {
+      return jsonResponse(404, {
+        'message': 'Otvorena prijava nije pronađena ili je već označena.',
+      });
+    }
+    return jsonResponse(201, {'flagged': true});
+  }
+
+  bool _isUuid(String value) => RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  ).hasMatch(value);
 }

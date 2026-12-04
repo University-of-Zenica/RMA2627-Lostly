@@ -39,7 +39,10 @@ class AuthController {
         'message': 'Račun s ovom email adresom već postoji.',
       });
     }
-    return jsonResponse(201, {'user': user.toJson()});
+    return jsonResponse(201, {
+      'user': user.toJson(),
+      'token': _authService.issueToken(user),
+    });
   }
 
   Future<Response> login(Request request) async {
@@ -61,6 +64,24 @@ class AuthController {
       return jsonResponse(401, {
         'message': 'Email adresa ili lozinka nisu ispravni.',
       });
+    }
+    return jsonResponse(200, {
+      'user': user.toJson(),
+      'token': _authService.issueToken(user),
+    });
+  }
+
+  Future<Response> updateProfile(Request request) async {
+    final body = await requestBody(request);
+    final name = stringValue(body?['name'])?.trim();
+    if (name == null || name.length < 2 || name.length > 100) {
+      return jsonResponse(422, {'message': 'Unesite ime od 2 do 100 znakova.'});
+    }
+
+    final userId = request.context['userId']! as String;
+    final user = await _authService.updateName(userId, name);
+    if (user == null) {
+      return jsonResponse(404, {'message': 'Korisnik nije pronađen.'});
     }
     return jsonResponse(200, {'user': user.toJson()});
   }

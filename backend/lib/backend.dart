@@ -15,11 +15,18 @@ import 'repositories/match_repository.dart';
 import 'repositories/report_repository.dart';
 import 'routes/api_routes.dart';
 import 'services/auth_service.dart';
+import 'services/jwt_service.dart';
 
-Handler createApiHandler(Connection database) => ApiRoutes(
+Handler createApiHandler(
+  Connection database, {
+  required JwtService jwtService,
+}) => ApiRoutes(
   healthController: HealthController(),
-  authController: AuthController(AuthService(AuthRepository(database))),
+  authController: AuthController(
+    AuthService(AuthRepository(database), jwtService),
+  ),
   catalogController: CatalogController(CatalogRepository(database)),
   reportController: ReportController(ReportRepository(database)),
   matchController: MatchController(MatchRepository(database)),
+  jwtService: jwtService,
 ).router.call;
