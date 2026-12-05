@@ -5,6 +5,8 @@ import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'edit_profile_screen.dart';
+import 'settings_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -44,16 +46,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editProfile() async {
-    final updatedUser = await showModalBottomSheet<LostlyUser>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _EditProfileSheet(name: _user.name, apiService: widget.apiService),
+    final updatedUser = await Navigator.of(context).push<LostlyUser>(
+      MaterialPageRoute<LostlyUser>(
+        builder: (_) =>
+            EditProfileScreen(user: _user, apiService: widget.apiService),
+      ),
     );
     if (updatedUser != null && mounted) {
       setState(() => _user = updatedUser);
     }
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsScreen(apiService: widget.apiService),
+      ),
+    );
   }
 
   void _openReport(ItemReport report) async {
@@ -112,11 +121,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   alignment: Alignment.topRight,
                   child: IconButton(
                     tooltip: 'Postavke',
-                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Dodatne postavke uskoro stižu.'),
-                      ),
-                    ),
+                    onPressed: _openSettings,
                     icon: const Icon(Icons.settings_outlined, size: 28),
                   ),
                 ),
@@ -1367,63 +1372,6 @@ class _CloseReasonOption extends StatelessWidget {
       ),
     );
   }
-}
-
-class _EditProfileSheet extends StatefulWidget {
-  const _EditProfileSheet({required this.name, required this.apiService});
-
-  final String name;
-  final LostlyApiService apiService;
-
-  @override
-  State<_EditProfileSheet> createState() => _EditProfileSheetState();
-}
-
-class _EditProfileSheetState extends State<_EditProfileSheet> {
-  late final _nameController = TextEditingController(text: widget.name);
-  bool _submitting = false;
-
-  @override
-  void dispose() {
-    _nameController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    final name = _nameController.text.trim();
-    if (name.length < 2 || name.length > 100) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ime mora imati 2 do 100 znakova.')),
-      );
-      return;
-    }
-    setState(() => _submitting = true);
-    try {
-      final user = await widget.apiService.updateProfile(name: name);
-      if (mounted) Navigator.pop(context, user);
-    } on LostlyApiException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
-    } finally {
-      if (mounted) setState(() => _submitting = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => _BottomForm(
-    title: 'Uredi profil',
-    fields: [
-      TextField(
-        controller: _nameController,
-        maxLength: 100,
-        decoration: const InputDecoration(labelText: 'Ime i prezime'),
-      ),
-    ],
-    submitting: _submitting,
-    onSave: _save,
-  );
 }
 
 class _EditReportSheet extends StatefulWidget {

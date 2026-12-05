@@ -9,10 +9,12 @@ import 'controllers/catalog_controller.dart';
 import 'controllers/health_controller.dart';
 import 'controllers/match_controller.dart';
 import 'controllers/report_controller.dart';
+import 'controllers/user_settings_controller.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/catalog_repository.dart';
 import 'repositories/match_repository.dart';
 import 'repositories/report_repository.dart';
+import 'repositories/user_settings_repository.dart';
 import 'routes/api_routes.dart';
 import 'services/auth_service.dart';
 import 'services/jwt_service.dart';
@@ -28,5 +30,8 @@ Handler createApiHandler(
   catalogController: CatalogController(CatalogRepository(database)),
   reportController: ReportController(ReportRepository(database)),
   matchController: MatchController(MatchRepository(database)),
+  userSettingsController: UserSettingsController(
+    UserSettingsRepository(database),
+  ),
   jwtService: jwtService,
 ).router.call;

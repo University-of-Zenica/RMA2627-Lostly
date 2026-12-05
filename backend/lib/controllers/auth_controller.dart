@@ -74,15 +74,53 @@ class AuthController {
   Future<Response> updateProfile(Request request) async {
     final body = await requestBody(request);
     final name = stringValue(body?['name'])?.trim();
-    if (name == null || name.length < 2 || name.length > 100) {
-      return jsonResponse(422, {'message': 'Unesite ime od 2 do 100 znakova.'});
+    final phone = stringValue(body?['phone'])?.trim();
+    final city = stringValue(body?['city'])?.trim();
+    if (name == null ||
+        name.length < 2 ||
+        name.length > 100 ||
+        (phone != null && phone.length > 30) ||
+        (city != null && city.length > 100)) {
+      return jsonResponse(422, {
+        'message': 'Provjerite ime, broj telefona i grad.',
+      });
     }
 
     final userId = request.context['userId']! as String;
-    final user = await _authService.updateName(userId, name);
+    final user = await _authService.updateProfile(
+      userId: userId,
+      name: name,
+      phone: phone?.isEmpty == true ? null : phone,
+      city: city?.isEmpty == true ? null : city,
+    );
     if (user == null) {
       return jsonResponse(404, {'message': 'Korisnik nije pronađen.'});
     }
     return jsonResponse(200, {'user': user.toJson()});
+  }
+
+  Future<Response> changePassword(Request request) async {
+    final body = await requestBody(request);
+    final currentPassword = stringValue(body?['currentPassword']);
+    final newPassword = stringValue(body?['newPassword']);
+    if (currentPassword == null ||
+        newPassword == null ||
+        newPassword.length < 8 ||
+        newPassword.length > 128) {
+      return jsonResponse(422, {
+        'message': 'Nova lozinka mora imati najmanje 8 znakova.',
+      });
+    }
+
+    final userId = request.context['userId']! as String;
+    final changed = await _authService.changePassword(
+      userId: userId,
+      currentPassword: currentPassword,
+      newPassword: newPassword,
+    );
+    if (!changed) {
+      return jsonResponse(422, {'message': 'Trenutna lozinka nije ispravna.'});
+    }
+    return jsonResponse(200, {'message': 'Lozinka je promijenjena.'});
   }
 }

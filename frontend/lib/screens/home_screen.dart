@@ -46,6 +46,7 @@ class _ActiveFilterChip extends StatelessWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final LostlyApiService _api;
+  late LostlyUser _user;
   final _queryController = TextEditingController();
   late Future<List<ItemReport>> _reports;
   late Future<MatchSummary> _matches;
@@ -54,6 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _api = widget.apiService ?? LostlyApiService.shared;
+    _user = widget.user;
     _reports = _api.getReports();
     _matches = _api.getMatchSummary();
   }
@@ -71,12 +73,24 @@ class _HomeScreenState extends State<HomeScreen> {
       MaterialPageRoute(
         builder: (_) => SearchResultsScreen(
           api: _api,
-          user: widget.user,
+          user: _user,
           query: _queryController.text.trim(),
           filters: filters,
         ),
       ),
     );
+    final user = await _api.restoreSession();
+    if (user != null && mounted) setState(() => _user = user);
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfileScreen(user: _user, apiService: _api),
+      ),
+    );
+    final user = await _api.restoreSession();
+    if (user != null && mounted) setState(() => _user = user);
   }
 
   Future<void> _openFilters() async {
@@ -261,12 +275,7 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: 0,
         onDestinationSelected: (index) {
           if (index == 4) {
-            Navigator.of(context).push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    ProfileScreen(user: widget.user, apiService: _api),
-              ),
-            );
+            _openProfile();
           } else if (index != 0) {
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(

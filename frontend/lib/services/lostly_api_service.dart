@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/config.dart';
 import '../models/item_report.dart';
+import '../models/lostly_settings.dart';
 import '../models/lostly_user.dart';
 
 class LostlyApiException implements Exception {
@@ -128,13 +129,48 @@ class LostlyApiService {
     return _acceptAuthentication(json);
   }
 
-  Future<LostlyUser> updateProfile({required String name}) async {
-    final json = await _request('PATCH', '/users/me', body: {'name': name});
+  Future<LostlyUser> updateProfile({
+    required String name,
+    required String? phone,
+    required String? city,
+  }) async {
+    final json = await _request(
+      'PATCH',
+      '/users/me',
+      body: {'name': name, 'phone': phone, 'city': city},
+    );
     final user = LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
     final token = _accessToken;
     if (token != null) await _saveSession(token, user);
     return user;
   }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _request(
+      'PATCH',
+      '/users/me/password',
+      body: {'currentPassword': currentPassword, 'newPassword': newPassword},
+    );
+  }
+
+  Future<LostlySettings> getSettings() async {
+    final json = await _request('GET', '/users/me/settings');
+    return LostlySettings.fromJson(json['settings'] as Map<String, dynamic>);
+  }
+
+  Future<LostlySettings> updateSettings(LostlySettings settings) async {
+    final json = await _request(
+      'PATCH',
+      '/users/me/settings',
+      body: settings.toJson(),
+    );
+    return LostlySettings.fromJson(json['settings'] as Map<String, dynamic>);
+  }
+
+  Future<void> logout() => _clearSession();
 
   Future<LostlyUser?> restoreSession() async {
     final saved = await _authStorage.read();

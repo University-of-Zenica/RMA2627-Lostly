@@ -5,9 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lostly/models/lostly_user.dart';
+import 'package:lostly/screens/edit_profile_screen.dart';
 import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/screens/login_screen.dart';
 import 'package:lostly/screens/register_screen.dart';
+import 'package:lostly/screens/settings_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 
 import 'helpers/memory_auth_storage.dart';
@@ -57,7 +59,7 @@ void main() {
     await api.getMyReports();
     await api.getProfileSummary();
     await api.getReportMatches('report-id');
-    await api.updateProfile(name: 'Updated Name');
+    await api.updateProfile(name: 'Updated Name', phone: null, city: null);
     await api.closeReport(reportId: 'report-id', reason: 'FOUND_MYSELF');
     await api.flagPotentialTheft('report-id');
     await api.updateReport(
@@ -80,6 +82,128 @@ void main() {
     expect(requests[5].url.path, '/api/reports/report-id/close');
     expect(jsonDecode(requests[5].body), {'reason': 'FOUND_MYSELF'});
     expect(requests[7].method, 'PATCH');
+  });
+
+  test('profile, password, and settings updates use authenticated endpoints', () async {
+    final storage = MemoryAuthStorage()
+      ..value =
+          '{"token":"session-token","user":{"id":"user-id","name":"Alden Camdzic","email":"alden@example.test"}}';
+    final requests = <http.Request>[];
+    final settings = <String, Object?>{
+      'notifyMatches': true,
+      'notifyMessages': false,
+      'notifyRequestStatus': true,
+      'notifyNearbyItems': false,
+      'locationMode': 'while_using',
+      'themeMode': 'system',
+      'language': 'bs',
+    };
+    final api = LostlyApiService(
+      authStorage: storage,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/users/me') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          return _jsonResponse(200, {
+            'user': {
+              'id': 'user-id',
+              'name': body['name'],
+              'email': 'alden@example.test',
+              'phone': body['phone'],
+              'city': body['city'],
+            },
+          });
+        }
+        if (request.url.path == '/api/users/me/settings') {
+          if (request.method == 'PATCH') {
+            settings.addAll(jsonDecode(request.body) as Map<String, Object?>);
+          }
+          return _jsonResponse(200, {'settings': settings});
+        }
+        return _jsonResponse(200, {'message': 'Updated'});
+      }),
+    );
+    await api.restoreSession();
+
+    final user = await api.updateProfile(
+      name: 'Updated Name',
+      phone: '+387 61 234 567',
+      city: 'Zenica',
+    );
+    final loadedSettings = await api.getSettings();
+    await api.updateSettings(loadedSettings.copyWith(notifyMessages: true));
+    await api.changePassword(
+      currentPassword: 'old-password',
+      newPassword: 'new-password',
+    );
+
+    expect(user.phone, '+387 61 234 567');
+    expect(user.city, 'Zenica');
+    expect(jsonDecode(requests[0].body), {
+      'name': 'Updated Name',
+      'phone': '+387 61 234 567',
+      'city': 'Zenica',
+    });
+    expect(requests[0].headers['authorization'], 'Bearer session-token');
+    expect(requests[2].url.path, '/api/users/me/settings');
+    expect(
+      (jsonDecode(requests[2].body) as Map<String, dynamic>)['notifyMessages'],
+      isTrue,
+    );
+    expect(requests[3].url.path, '/api/users/me/password');
+  });
+
+  test('logout clears the saved session and in-memory token', () async {
+    final storage = MemoryAuthStorage()
+      ..value =
+          '{"token":"session-token","user":{"id":"user-id","name":"Alden Camdzic","email":"alden@example.test"}}';
+    final requests = <http.Request>[];
+    final api = LostlyApiService(
+      authStorage: storage,
+      client: MockClient((request) async {
+        requests.add(request);
+        return _jsonResponse(200, {'reports': []});
+      }),
+    );
+    await api.restoreSession();
+
+    await api.logout();
+    await api.getMyReports();
+
+    expect(await storage.read(), isNull);
+    expect(requests.single.headers['authorization'], isNull);
+  });
+
+  test('a rejected password change does not clear an authenticated session', () async {
+    final storage = MemoryAuthStorage()
+      ..value =
+          '{"token":"session-token","user":{"id":"user-id","name":"Alden Camdzic","email":"alden@example.test"}}';
+    final requests = <http.Request>[];
+    final api = LostlyApiService(
+      authStorage: storage,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/users/me/password') {
+          return _jsonResponse(422, {
+            'message': 'Trenutna lozinka nije ispravna.',
+          });
+        }
+        return _jsonResponse(200, {'reports': []});
+      }),
+    );
+    await api.restoreSession();
+
+    await expectLater(
+      api.changePassword(
+        currentPassword: 'wrong-password',
+        newPassword: 'new-password',
+      ),
+      throwsA(isA<LostlyApiException>()),
+    );
+    await api.getMyReports();
+
+    expect(await storage.read(), isNotNull);
+    expect(requests.last.headers['authorization'], 'Bearer session-token');
   });
 
   test('search filters are sent to the reports API', () async {
@@ -204,6 +328,123 @@ void main() {
 
     expect(find.text('Alden Camdzic'), findsOneWidget);
     expect(find.text('Uredi profil'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('edit profile saves name, phone, and city', (tester) async {
+    late Map<String, dynamic> savedProfile;
+    final api = LostlyApiService(
+      client: MockClient((request) async {
+        savedProfile = jsonDecode(request.body) as Map<String, dynamic>;
+        return _jsonResponse(200, {
+          'user': {
+            'id': 'user-id',
+            'name': savedProfile['name'],
+            'email': 'alden@example.test',
+            'phone': savedProfile['phone'],
+            'city': savedProfile['city'],
+          },
+        });
+      }),
+    );
+    const user = LostlyUser(
+      id: 'user-id',
+      name: 'Alden Camdzic',
+      email: 'alden@example.test',
+      city: 'Sarajevo',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        EditProfileScreen(user: user, apiService: api),
+                  ),
+                ),
+                child: const Text('Open profile editor'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open profile editor'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Amra Hodžić');
+    await tester.enterText(find.byType(TextField).last, '+387 61 234 567');
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Sačuvaj promjene'));
+    await tester.tap(find.text('Sačuvaj promjene'));
+    await tester.pumpAndSettle();
+
+    expect(savedProfile, {
+      'name': 'Amra Hodžić',
+      'phone': '+387 61 234 567',
+      'city': 'Sarajevo',
+    });
+    expect(find.text('Open profile editor'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('settings persist switches and logout returns to welcome', (
+    tester,
+  ) async {
+    final storage = MemoryAuthStorage()
+      ..value =
+          '{"token":"session-token","user":{"id":"user-id","name":"Alden Camdzic","email":"alden@example.test"}}';
+    final settings = <String, Object?>{
+      'notifyMatches': true,
+      'notifyMessages': true,
+      'notifyRequestStatus': true,
+      'notifyNearbyItems': false,
+      'locationMode': 'while_using',
+      'themeMode': 'system',
+      'language': 'bs',
+    };
+    final requests = <http.Request>[];
+    final api = LostlyApiService(
+      authStorage: storage,
+      client: MockClient((request) async {
+        requests.add(request);
+        if (request.url.path == '/api/users/me/settings') {
+          if (request.method == 'PATCH') {
+            settings
+              ..clear()
+              ..addAll(jsonDecode(request.body) as Map<String, Object?>);
+          }
+          return _jsonResponse(200, {'settings': settings});
+        }
+        return _jsonResponse(200, {'reports': []});
+      }),
+    );
+    await api.restoreSession();
+
+    await tester.pumpWidget(MaterialApp(home: SettingsScreen(apiService: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+    expect(settings['notifyMatches'], isFalse);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -650));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Odjavi se').first);
+    await tester.tap(find.text('Odjavi se'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Odjavi se').last);
+    await tester.pumpAndSettle();
+
+    expect(await storage.read(), isNull);
+    expect(find.text('Kreiraj račun'), findsOneWidget);
+    expect(
+      requests.where((request) => request.method == 'PATCH'),
+      hasLength(1),
+    );
     expect(tester.takeException(), isNull);
   });
 

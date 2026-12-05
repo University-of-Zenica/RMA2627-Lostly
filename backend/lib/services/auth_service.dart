@@ -30,6 +30,28 @@ class AuthService {
 
   String issueToken(User user) => _jwtService.issue(user);
 
-  Future<User?> updateName(String userId, String name) =>
-      _repository.updateUserName(userId, name);
+  Future<User?> updateProfile({
+    required String userId,
+    required String name,
+    required String? phone,
+    required String? city,
+  }) => _repository.updateProfile(
+    userId: userId,
+    name: name,
+    phone: phone,
+    city: city,
+  );
+
+  Future<bool> changePassword({
+    required String userId,
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final credentials = await _repository.findActiveUserById(userId);
+    if (credentials == null ||
+        !PasswordHasher.verify(currentPassword, credentials.passwordHash)) {
+      return false;
+    }
+    return _repository.updatePassword(userId, PasswordHasher.hash(newPassword));
+  }
 }

@@ -18,6 +18,17 @@ Set `JWT_SECRET` in the backend environment (at least 32 bytes) before starting
 the API. Authentication returns a 24-hour HS256 bearer token. Profile and
 user-owned report endpoints require that token.
 
+Authenticated account endpoints:
+
+- `PATCH /api/users/me` updates the name, optional phone number, and city.
+- `PATCH /api/users/me/password` changes the password after verifying the
+  current password.
+- `GET` and `PATCH /api/users/me/settings` read and save notification,
+  location, theme, and language preferences.
+
+The matching schema changes are applied by the ordered SQL migrations in
+`database/migrations/`.
+
 In PowerShell, generate a random key for the current terminal before running
 the server:
 

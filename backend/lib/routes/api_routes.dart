@@ -6,65 +6,80 @@ import '../controllers/catalog_controller.dart';
 import '../controllers/health_controller.dart';
 import '../controllers/match_controller.dart';
 import '../controllers/report_controller.dart';
+import '../controllers/user_settings_controller.dart';
 import '../middleware/auth_middleware.dart';
 import '../services/jwt_service.dart';
 
 class ApiRoutes {
   ApiRoutes({
-    required this._healthController,
-    required this._authController,
-    required this._catalogController,
-    required this._reportController,
-    required this._matchController,
-    required this._jwtService,
+    required this.healthController,
+    required this.authController,
+    required this.catalogController,
+    required this.reportController,
+    required this.matchController,
+    required this.userSettingsController,
+    required this.jwtService,
   });
 
-  final HealthController _healthController;
-  final AuthController _authController;
-  final CatalogController _catalogController;
-  final ReportController _reportController;
-  final MatchController _matchController;
-  final JwtService _jwtService;
+  final HealthController healthController;
+  final AuthController authController;
+  final CatalogController catalogController;
+  final ReportController reportController;
+  final MatchController matchController;
+  final UserSettingsController userSettingsController;
+  final JwtService jwtService;
 
   Router get router {
     final router = Router();
-    router.get('/api/health', _healthController.health);
-    router.post('/api/auth/register', _authController.register);
-    router.post('/api/auth/login', _authController.login);
-    router.get('/api/categories', _catalogController.categories);
-    router.get('/api/groups', _catalogController.groups);
-    router.get('/api/reports', _reportController.list);
-    router.get('/api/matches/summary', _matchController.summary);
-    router.get('/api/users/me/reports', _protected(_reportController.mine));
-    router.get('/api/users/me/summary', _protected(_reportController.summary));
+    router.get('/api/health', healthController.health);
+    router.post('/api/auth/register', authController.register);
+    router.post('/api/auth/login', authController.login);
+    router.get('/api/categories', catalogController.categories);
+    router.get('/api/groups', catalogController.groups);
+    router.get('/api/reports', reportController.list);
+    router.get('/api/matches/summary', matchController.summary);
+    router.get('/api/users/me/reports', _protected(reportController.mine));
+    router.get('/api/users/me/summary', _protected(reportController.summary));
+    router.get(
+      '/api/users/me/settings',
+      _protected(userSettingsController.get),
+    );
     router.get(
       '/api/reports/<reportId>/matches',
       (request, reportId) => _protected(
-        (request) => _reportController.matches(request, reportId),
+        (request) => reportController.matches(request, reportId),
       )(request),
     );
-    router.patch('/api/users/me', _protected(_authController.updateProfile));
+    router.patch('/api/users/me', _protected(authController.updateProfile));
+    router.patch(
+      '/api/users/me/password',
+      _protected(authController.changePassword),
+    );
+    router.patch(
+      '/api/users/me/settings',
+      _protected(userSettingsController.update),
+    );
     router.patch(
       '/api/reports/<reportId>',
       (request, reportId) => _protected(
-        (request) => _reportController.update(request, reportId),
+        (request) => reportController.update(request, reportId),
       )(request),
     );
     router.post(
       '/api/reports/<reportId>/close',
       (request, reportId) => _protected(
-        (request) => _reportController.close(request, reportId),
+        (request) => reportController.close(request, reportId),
       )(request),
     );
     router.post(
       '/api/reports/<reportId>/incident',
       (request, reportId) => _protected(
-        (request) => _reportController.flagPotentialTheft(request, reportId),
+        (request) => reportController.flagPotentialTheft(request, reportId),
       )(request),
     );
     return router;
   }
 
   Handler _protected(Handler handler) =>
-      Pipeline().addMiddleware(authMiddleware(_jwtService)).addHandler(handler);
+      Pipeline().addMiddleware(authMiddleware(jwtService)).addHandler(handler);
 }
