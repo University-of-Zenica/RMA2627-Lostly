@@ -1,3 +1,7 @@
+import '../components/profile_surface.dart';
+
+import '../app/language.dart';
+
 import 'package:flutter/material.dart';
 
 import '../theme/colors.dart';
@@ -10,7 +14,7 @@ class WelcomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: LostlyColors.canvas,
+      backgroundColor: context.pageCanvas,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -50,7 +54,10 @@ class WelcomeScreen extends StatelessWidget {
                   context,
                   MaterialPageRoute(builder: (_) => const RegisterScreen()),
                 ),
-                child: const Text('Kreiraj račun'),
+                child: const LocalizedText(
+                  'Kreiraj račun',
+                  'Create an account',
+                ),
               ),
               const SizedBox(height: 10),
               OutlinedButton(
@@ -58,7 +65,10 @@ class WelcomeScreen extends StatelessWidget {
                   context,
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
                 ),
-                child: const Text('Već imam račun'),
+                child: const LocalizedText(
+                  'Već imam račun',
+                  'I already have an account',
+                ),
               ),
             ],
           ),

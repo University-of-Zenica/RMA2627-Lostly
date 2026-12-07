@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:latlong2/latlong.dart';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -12,6 +14,7 @@ import '../models/item_report.dart';
 import '../models/lostly_notification.dart';
 import '../models/lostly_settings.dart';
 import '../models/lostly_user.dart';
+import 'device_location.dart';
 
 class LostlyApiException implements Exception {
   const LostlyApiException(this.message);
@@ -104,15 +107,45 @@ class _SecureAuthStorage implements AuthStorage {
 class LostlyApiService {
   static final shared = LostlyApiService();
 
-  LostlyApiService({http.Client? client, AuthStorage? authStorage})
-    : _client = client ?? http.Client(),
-      _baseUri = Uri.parse(AppConfig.apiBaseUrl),
-      _authStorage = authStorage ?? _SecureAuthStorage();
+  LostlyApiService({
+    http.Client? client,
+    AuthStorage? authStorage,
+    this.deviceLocation = foregroundLocation,
+  }) : _client = client ?? http.Client(),
+       _baseUri = Uri.parse(AppConfig.apiBaseUrl),
+       _authStorage = authStorage ?? _SecureAuthStorage();
 
   final http.Client _client;
   final Uri _baseUri;
   final AuthStorage _authStorage;
+  final DeviceLocationReader deviceLocation;
   String? _accessToken;
+  (LatLng, DateTime)? _recentLocation;
+  final preferences = ValueNotifier(const LostlySettings());
+  final signedIn = ValueNotifier(false);
+
+  LatLng? get searchLocation {
+    final recent = _recentLocation;
+    return preferences.value.locationMode == 'while_using' &&
+            recent != null &&
+            DateTime.now().difference(recent.$2) < const Duration(minutes: 30)
+        ? recent.$1
+        : null;
+  }
+
+  Future<LatLng?> locate({bool requestPermission = false}) async {
+    final token = _accessToken;
+    final point = await deviceLocation(
+      allowed: preferences.value.locationMode == 'while_using',
+      requestPermission: requestPermission,
+    );
+    if (token != _accessToken ||
+        preferences.value.locationMode != 'while_using') {
+      return null;
+    }
+    if (point != null) _recentLocation = (point, DateTime.now());
+    return point;
+  }
 
   Future<LostlyUser> register({
     required String name,
@@ -177,17 +210,30 @@ class LostlyApiService {
   }
 
   Future<LostlySettings> getSettings() async {
+    final token = _accessToken;
     final json = await _request('GET', '/users/me/settings');
-    return LostlySettings.fromJson(json['settings'] as Map<String, dynamic>);
+    final settings = LostlySettings.fromJson(
+      json['settings'] as Map<String, dynamic>,
+    );
+    if (token == _accessToken) preferences.value = settings;
+    return settings;
   }
 
   Future<LostlySettings> updateSettings(LostlySettings settings) async {
+    final token = _accessToken;
     final json = await _request(
       'PATCH',
       '/users/me/settings',
       body: settings.toJson(),
     );
-    return LostlySettings.fromJson(json['settings'] as Map<String, dynamic>);
+    final saved = LostlySettings.fromJson(
+      json['settings'] as Map<String, dynamic>,
+    );
+    if (token == _accessToken) {
+      if (saved.locationMode == 'never') _recentLocation = null;
+      preferences.value = saved;
+    }
+    return saved;
   }
 
   Future<void> logout() => _clearSession();
@@ -198,11 +244,39 @@ class LostlyApiService {
   }
 
   Future<List<LostlyNotification>> getNotifications() async {
+    try {
+      await refreshNearbyLocation();
+    } on LostlyApiException {
+      // The inbox is still useful when refreshing the nearby area fails.
+    }
     final json = await _request('GET', '/users/me/notifications');
     return [
       for (final item in json['notifications'] as List<dynamic>)
         LostlyNotification.fromJson(item as Map<String, dynamic>),
     ];
+  }
+
+  Future<void> refreshNearbyLocation({bool requestPermission = false}) async {
+    final settings = preferences.value;
+    if (!settings.notifyNearbyItems || settings.locationMode != 'while_using') {
+      return;
+    }
+    final token = _accessToken;
+    final point = await locate(requestPermission: requestPermission);
+    if (point == null ||
+        token != _accessToken ||
+        !preferences.value.notifyNearbyItems ||
+        preferences.value.locationMode != 'while_using') {
+      return;
+    }
+    await _request(
+      'PATCH',
+      '/users/me/nearby-location',
+      body: {
+        'latitude': double.parse(point.latitude.toStringAsFixed(3)),
+        'longitude': double.parse(point.longitude.toStringAsFixed(3)),
+      },
+    );
   }
 
   Future<void> markNotificationsRead(List<String> ids) async {
@@ -223,6 +297,7 @@ class LostlyApiService {
       }
       final user = LostlyUser.fromJson(session['user'] as Map<String, dynamic>);
       _accessToken = session['token'] as String;
+      signedIn.value = true;
       return user;
     } on FormatException {
       await _clearSession();
@@ -251,6 +326,7 @@ class LostlyApiService {
     String? group,
     double? radiusKm,
   }) async {
+    final center = searchLocation;
     final uri = _uri('/reports', {
       ...?query != null && query.trim().isNotEmpty
           ? {'query': query.trim()}
@@ -263,8 +339,8 @@ class LostlyApiService {
           ? null
           : {
               'radius_km': '$radiusKm',
-              'latitude': '${AppConfig.searchLatitude}',
-              'longitude': '${AppConfig.searchLongitude}',
+              'latitude': '${center?.latitude ?? AppConfig.searchLatitude}',
+              'longitude': '${center?.longitude ?? AppConfig.searchLongitude}',
             },
     });
     final json = await _requestUri('GET', uri);
@@ -454,6 +530,7 @@ class LostlyApiService {
     final user = LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
     await _saveSession(token, user);
     _accessToken = token;
+    signedIn.value = true;
     return user;
   }
 
@@ -462,6 +539,19 @@ class LostlyApiService {
 
   Future<void> _clearSession() async {
     _accessToken = null;
+    _recentLocation = null;
+    signedIn.value = false;
+    preferences.value = const LostlySettings();
     await _authStorage.clear();
+  }
+
+  Future<List<Map<String, dynamic>>> getPublicationOptions() async {
+    final json = await _request('GET', '/reports/publication-options');
+    return (json['destinations'] as List).cast<Map<String, dynamic>>();
+  }
+
+  Future<ItemReport> publishReport(Map<String, Object?> draft) async {
+    final json = await _request('POST', '/reports', body: draft);
+    return ItemReport.fromJson(json['report'] as Map<String, dynamic>);
   }
 }

@@ -1,12 +1,41 @@
 import 'package:shelf/shelf.dart';
 
 import '../repositories/report_repository.dart';
+import '../models/report_submission.dart';
 import 'controller_helpers.dart';
 
 class ReportController {
   ReportController(this._repository);
 
   final ReportRepository _repository;
+
+  Future<Response> publicationOptions(Request request) async {
+    final userId = request.context['userId']! as String;
+    return jsonResponse(200, {
+      'destinations': await _repository.publicationOptions(userId),
+    });
+  }
+
+  Future<Response> publish(Request request) async {
+    final length = int.tryParse(request.headers['content-length'] ?? '');
+    if (length != null && length > 1800000) {
+      return jsonResponse(413, {'message': 'Fotografije su prevelike.'});
+    }
+    final submission = ReportSubmission.parse(await requestBody(request));
+    if (submission == null) {
+      return jsonResponse(422, {
+        'message': 'Provjerite podatke o predmetu, lokaciju i fotografije.',
+      });
+    }
+    final userId = request.context['userId']! as String;
+    final report = await _repository.publish(userId, submission);
+    if (report == null) {
+      return jsonResponse(422, {
+        'message': 'Kategorija ili odredište objave više nije dostupno.',
+      });
+    }
+    return jsonResponse(201, {'report': report});
+  }
 
   Future<Response> list(Request request) async {
     final query = request.url.queryParameters['query']?.trim();
@@ -51,6 +80,7 @@ class ReportController {
     }
 
     final reports = await _repository.searchReports(
+      userId: request.context['userId'] as String?,
       query: query == null || query.isEmpty ? null : query,
       status: status,
       category: category,

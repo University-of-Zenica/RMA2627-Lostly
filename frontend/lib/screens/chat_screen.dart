@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+
+import '../components/profile_surface.dart';
+
 import 'package:image_picker/image_picker.dart';
 
 import '../components/lostly_avatar.dart';
@@ -95,7 +98,7 @@ class _ChatScreenState extends State<ChatScreen> {
       child: Column(
         children: [
           ListTile(
-            tileColor: LostlyColors.white,
+            tileColor: context.panelColor,
             leading: Icon(
               Icons.circle,
               size: 12,

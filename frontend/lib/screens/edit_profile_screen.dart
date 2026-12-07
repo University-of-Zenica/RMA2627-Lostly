@@ -1,3 +1,5 @@
+import '../app/language.dart';
+
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -125,8 +127,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: profileCanvas,
-    appBar: profileAppBar('Uredi profil'),
+    backgroundColor: context.pageCanvas,
+    appBar: profileAppBar(context.tr('Uredi profil', 'Edit profile')),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -145,7 +147,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   bottom: -4,
                   child: CircleAvatar(
                     radius: 23,
-                    backgroundColor: profileCanvas,
+                    backgroundColor: context.pageCanvas,
                     child: CircleAvatar(
                       radius: 20,
                       backgroundColor: LostlyColors.graphite,
@@ -165,22 +167,26 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ),
           ),
           const SizedBox(height: 32),
-          const _FieldLabel('Ime i prezime'),
+          _FieldLabel(context.tr('Ime i prezime', 'Full name')),
           TextField(
             controller: _nameController,
             style: const TextStyle(fontSize: 16),
             maxLength: 100,
-            decoration: _field(counterText: ''),
+            decoration: _field(context, counterText: ''),
           ),
           const SizedBox(height: 8),
-          const Text(
+          const LocalizedText(
             'Drugi vide samo vaše ime.',
+            'Other people only see your first name.',
             style: TextStyle(color: LostlyColors.mutedText, fontSize: 14),
           ),
           const SizedBox(height: 20),
           const _FieldLabel('Email'),
           InputDecorator(
-            decoration: _field(fillColor: const Color(0xFFF2F3F4)),
+            decoration: _field(
+              context,
+              fillColor: context.isDark ? null : const Color(0xFFF2F3F4),
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -208,8 +214,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           color: profileMuted,
                         ),
                         SizedBox(width: 4),
-                        Text(
+                        LocalizedText(
                           'Potvrđen',
+                          'Verified',
                           style: TextStyle(
                             color: Color(0xFF085B47),
                             fontWeight: FontWeight.w700,
@@ -222,30 +229,38 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ),
           ),
           const SizedBox(height: 20),
-          const _FieldLabel('Telefon (opcionalno)'),
+          _FieldLabel(context.tr('Telefon (opcionalno)', 'Phone (optional)')),
           TextField(
             controller: _phoneController,
             style: const TextStyle(fontSize: 16),
             keyboardType: TextInputType.phone,
             maxLength: 30,
-            decoration: _field(hintText: '+387 61 234 567', counterText: ''),
+            decoration: _field(
+              context,
+              hintText: '+387 61 234 567',
+              counterText: '',
+            ),
           ),
           const SizedBox(height: 4),
-          const Text(
+          const LocalizedText(
             'Prikazuje se samo osobi čiji zahtjev prihvatite.',
+            'Only the person whose request you accept can see it.',
             style: TextStyle(color: LostlyColors.mutedText, fontSize: 14),
           ),
           const SizedBox(height: 20),
-          const _FieldLabel('Grad'),
+          _FieldLabel(context.tr('Grad', 'City')),
           DropdownButtonFormField<String>(
             initialValue: _city,
             isExpanded: true,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 16,
-              color: LostlyColors.graphite,
+              color: context.panelText,
               fontFamily: 'Barlow',
             ),
-            decoration: _field(hintText: 'Odaberite grad'),
+            decoration: _field(
+              context,
+              hintText: context.tr('Odaberite grad', 'Select a city'),
+            ),
             items: [
               for (final city in _cities)
                 DropdownMenuItem(value: city, child: Text(city)),
@@ -257,7 +272,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           const SizedBox(height: 32),
           _ProfileAction(
             icon: Icons.key_outlined,
-            label: 'Promijeni lozinku',
+            label: context.tr('Promijeni lozinku', 'Change password'),
             onTap: () async {
               final changed = await Navigator.of(context).push<bool>(
                 MaterialPageRoute<bool>(
@@ -282,8 +297,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       height: 22,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text(
+                  : const LocalizedText(
                       'Sačuvaj promjene',
+                      'Save changes',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
@@ -347,13 +363,14 @@ class _ProfileAction extends StatelessWidget {
   );
 }
 
-InputDecoration _field({
-  Color fillColor = Colors.white,
+InputDecoration _field(
+  BuildContext context, {
+  Color? fillColor,
   String? hintText,
   String? counterText,
 }) => InputDecoration(
   filled: true,
-  fillColor: fillColor,
+  fillColor: fillColor ?? context.panelColor,
   hintText: hintText,
   counterText: counterText,
   contentPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
@@ -363,6 +380,6 @@ InputDecoration _field({
   ),
   focusedBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(14),
-    borderSide: const BorderSide(color: LostlyColors.graphite, width: 2),
+    borderSide: BorderSide(color: context.panelText, width: 2),
   ),
 );

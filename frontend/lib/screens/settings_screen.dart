@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../app/language.dart';
+
 import '../components/profile_surface.dart';
 import '../models/lostly_settings.dart';
 import '../services/lostly_api_service.dart';
@@ -30,6 +32,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     try {
       final saved = await widget.apiService.updateSettings(next);
       if (mounted) setState(() => _settings = saved);
+      if (saved.notifyNearbyItems &&
+          saved.locationMode == 'while_using' &&
+          (previous?.notifyNearbyItems != true ||
+              previous?.locationMode != 'while_using')) {
+        await _refreshNearby();
+      }
     } on LostlyApiException catch (error) {
       if (mounted) {
         setState(() => _settings = previous);
@@ -37,6 +45,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _refreshNearby() async {
+    try {
+      await widget.apiService.refreshNearbyLocation(requestPermission: true);
+    } on LostlyApiException catch (error) {
+      if (mounted) _message(error.message);
     }
   }
 
@@ -49,7 +65,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }) async {
     final selected = await showModalBottomSheet<T>(
       context: context,
-      backgroundColor: Colors.white,
+      backgroundColor: context.panelColor,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -109,16 +125,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Odjaviti se?'),
-        content: const Text('Morat ćete se ponovo prijaviti za nastavak.'),
+        title: Text(context.tr('Odjaviti se?', 'Sign out?')),
+        content: Text(
+          context.tr(
+            'Morat ćete se ponovo prijaviti za nastavak.',
+            'You will need to sign in again to continue.',
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Odustani'),
+            child: Text(context.tr('Odustani', 'Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Odjavi se'),
+            child: Text(context.tr('Odjavi se', 'Sign out')),
           ),
         ],
       ),
@@ -146,8 +167,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: profileCanvas,
-    appBar: profileAppBar('Postavke'),
+    backgroundColor: context.pageCanvas,
+    appBar: profileAppBar(context.tr('Postavke', 'Settings')),
     body: FutureBuilder<LostlySettings>(
       future: _settingsFuture,
       builder: (context, snapshot) {
@@ -158,7 +179,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _settings = null;
                 _settingsFuture = widget.apiService.getSettings();
               }),
-              child: const Text('Postavke se nisu učitale. Pokušaj ponovo.'),
+              child: Text(
+                context.tr(
+                  'Postavke se nisu učitale. Pokušaj ponovo.',
+                  'Could not load settings. Try again.',
+                ),
+              ),
             ),
           );
         }
@@ -169,12 +195,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           children: [
-            const _SectionLabel('Obavijesti'),
+            _SectionLabel(context.tr('Obavijesti', 'Notifications')),
             _SettingsCard(
               children: [
                 _SwitchSetting(
                   icon: Icons.join_inner,
-                  title: 'Nova poklapanja',
+                  title: context.tr('Nova poklapanja', 'New matches'),
                   value: settings.notifyMatches,
                   enabled: !_saving,
                   onChanged: (value) =>
@@ -182,7 +208,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _SwitchSetting(
                   icon: Icons.chat_bubble_outline,
-                  title: 'Poruke',
+                  title: context.tr('Poruke', 'Messages'),
                   value: settings.notifyMessages,
                   enabled: !_saving,
                   onChanged: (value) =>
@@ -190,7 +216,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _SwitchSetting(
                   icon: Icons.assignment_turned_in_outlined,
-                  title: 'Status zahtjeva',
+                  title: context.tr('Status zahtjeva', 'Request status'),
                   value: settings.notifyRequestStatus,
                   enabled: !_saving,
                   onChanged: (value) =>
@@ -198,57 +224,84 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _SwitchSetting(
                   icon: Icons.near_me_outlined,
-                  title: 'Novi predmeti u blizini',
-                  subtitle: 'Najviše jednom dnevno',
+                  title: context.tr(
+                    'Novi predmeti u blizini',
+                    'New items nearby',
+                  ),
+                  subtitle: context.tr(
+                    'Najviše jednom dnevno',
+                    'At most once a day',
+                  ),
                   value: settings.notifyNearbyItems,
-                  enabled: !_saving,
+                  enabled: !_saving && settings.locationMode == 'while_using',
                   onChanged: (value) =>
                       _update(settings.copyWith(notifyNearbyItems: value)),
                 ),
               ],
             ),
             const SizedBox(height: 22),
-            const _SectionLabel('Privatnost i prikaz'),
+            _SectionLabel(
+              context.tr('Privatnost i prikaz', 'Privacy and display'),
+            ),
             _SettingsCard(
               children: [
                 _SettingsLink(
                   icon: Icons.location_on_outlined,
-                  title: 'Lokacija',
+                  title: context.tr('Lokacija', 'Location'),
                   subtitle: settings.locationMode == 'while_using'
-                      ? 'Dok koristim aplikaciju'
-                      : 'Nikad',
+                      ? context.tr(
+                          'Dok koristim aplikaciju',
+                          'While using the app',
+                        )
+                      : context.tr('Nikad', 'Never'),
                   onTap: _saving
                       ? null
                       : () => _choose<String>(
                           settings: settings,
-                          title: 'Korištenje lokacije',
+                          title: context.tr(
+                            'Korištenje lokacije',
+                            'Location access',
+                          ),
                           current: settings.locationMode,
-                          options: const [
-                            ('while_using', 'Dok koristim aplikaciju', ''),
-                            ('never', 'Nikad', ''),
+                          options: [
+                            (
+                              'while_using',
+                              context.tr(
+                                'Dok koristim aplikaciju',
+                                'While using the app',
+                              ),
+                              '',
+                            ),
+                            ('never', context.tr('Nikad', 'Never'), ''),
                           ],
-                          update: (value, mode) =>
-                              value.copyWith(locationMode: mode),
+                          update: (value, mode) => value.copyWith(
+                            locationMode: mode,
+                            notifyNearbyItems: mode == 'never' ? false : null,
+                          ),
                         ),
                 ),
                 _SettingsLink(
                   icon: Icons.brightness_6_outlined,
-                  title: 'Tema',
+                  title: context.tr('Tema', 'Theme'),
                   subtitle: switch (settings.themeMode) {
-                    'light' => 'Svijetla',
-                    'dark' => 'Tamna',
-                    _ => 'Kao na sistemu',
+                    'light' => context.tr('Svijetla', 'Light'),
+                    'dark' => context.tr('Tamna', 'Dark'),
+                    _ => context.tr('Kao na sistemu', 'System default'),
                   },
                   onTap: _saving
                       ? null
                       : () => _choose<String>(
                           settings: settings,
-                          title: 'Tema',
+                          title: context.tr('Tema', 'Theme'),
                           current: settings.themeMode,
-                          options: const [
-                            ('system', 'Kao na sistemu', ''),
-                            ('light', 'Svijetla', ''),
-                            ('dark', 'Tamna', ''),
+                          options: [
+                            (
+                              'system',
+                              context.tr('Kao na sistemu', 'System default'),
+                              '',
+                            ),
+                            ('light', context.tr('Svijetla', 'Light'), ''),
+                            ('dark', context.tr('Tamna', 'Dark'), ''),
                           ],
                           update: (value, mode) =>
                               value.copyWith(themeMode: mode),
@@ -256,15 +309,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _SettingsLink(
                   icon: Icons.language,
-                  title: 'Jezik',
+                  title: context.tr('Jezik', 'Language'),
                   subtitle: settings.language == 'bs' ? 'Bosanski' : 'English',
                   onTap: _saving
                       ? null
                       : () => _choose<String>(
                           settings: settings,
-                          title: 'Jezik',
+                          title: context.tr('Jezik', 'Language'),
                           current: settings.language,
-                          options: const [
+                          options: [
                             ('bs', 'Bosanski', ''),
                             ('en', 'English', ''),
                           ],
@@ -275,12 +328,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ],
             ),
             const SizedBox(height: 22),
-            const _SectionLabel('Račun'),
+            _SectionLabel(context.tr('Račun', 'Account')),
             _SettingsCard(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.logout, color: Color(0xFF555B61)),
-                  title: const Text('Odjavi se'),
+                  leading: Icon(Icons.logout, color: context.panelMuted),
+                  title: Text(context.tr('Odjavi se', 'Sign out')),
                   trailing: _loggingOut
                       ? const SizedBox(
                           width: 20,
@@ -291,13 +344,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onTap: _loggingOut ? null : _logout,
                 ),
                 ListTile(
-                  leading: const Icon(
+                  leading: Icon(
                     Icons.delete_outline,
-                    color: Color(0xFFA82A13),
+                    color: Theme.of(context).colorScheme.error,
                   ),
-                  title: const Text(
-                    'Obriši račun',
-                    style: TextStyle(color: Color(0xFFA82A13)),
+                  title: Text(
+                    context.tr('Obriši račun', 'Delete account'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                   ),
                   onTap: _loggingOut ? null : _deleteAccount,
                 ),
@@ -335,18 +390,23 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Obrisati račun?'),
+    title: Text(context.tr('Obrisati račun?', 'Delete account?')),
     content: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Text(
-          'Račun će biti trajno uklonjen i aktivne prijave će se zatvoriti.',
+        Text(
+          context.tr(
+            'Račun će biti trajno uklonjen i aktivne prijave će se zatvoriti.',
+            'Your account will be removed and your active reports will close.',
+          ),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _password,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'Trenutna lozinka'),
+          decoration: InputDecoration(
+            labelText: context.tr('Trenutna lozinka', 'Current password'),
+          ),
           onChanged: (_) => setState(() {}),
         ),
       ],
@@ -354,13 +414,13 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Odustani'),
+        child: Text(context.tr('Odustani', 'Cancel')),
       ),
       FilledButton(
         onPressed: _password.text.isEmpty
             ? null
             : () => Navigator.pop(context, _password.text),
-        child: const Text('Obriši račun'),
+        child: Text(context.tr('Obriši račun', 'Delete account')),
       ),
     ],
   );
@@ -376,8 +436,8 @@ class _SectionLabel extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 10),
     child: Text(
       title,
-      style: const TextStyle(
-        color: profileMuted,
+      style: TextStyle(
+        color: context.panelMuted,
         fontSize: 14,
         fontWeight: FontWeight.w700,
       ),
@@ -393,19 +453,19 @@ class _SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ProfileSurface(
     child: ListTileTheme(
-      data: const ListTileThemeData(
+      data: ListTileThemeData(
         minTileHeight: 56,
         contentPadding: EdgeInsets.symmetric(horizontal: 16),
         horizontalTitleGap: 14,
         titleTextStyle: TextStyle(
           fontFamily: 'Barlow',
           fontSize: 16,
-          color: LostlyColors.graphite,
+          color: context.panelText,
         ),
         subtitleTextStyle: TextStyle(
           fontFamily: 'Barlow',
           fontSize: 13,
-          color: LostlyColors.mutedText,
+          color: context.panelMuted,
         ),
       ),
       child: Column(
@@ -413,7 +473,7 @@ class _SettingsCard extends StatelessWidget {
           for (var index = 0; index < children.length; index++) ...[
             children[index],
             if (index < children.length - 1)
-              const Divider(height: 1, indent: 16, color: profileDivider),
+              Divider(height: 1, indent: 16, color: context.panelOutline),
           ],
         ],
       ),
@@ -440,7 +500,7 @@ class _SwitchSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: Icon(icon, color: const Color(0xFF555B61), size: 25),
+    leading: Icon(icon, color: context.panelMuted, size: 25),
     title: Text(title),
     subtitle: subtitle == null ? null : Text(subtitle!),
     trailing: Switch(
@@ -469,10 +529,10 @@ class _SettingsLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: Icon(icon, color: const Color(0xFF555B61), size: 25),
+    leading: Icon(icon, color: context.panelMuted, size: 25),
     title: Text(title),
     subtitle: Text(subtitle),
-    trailing: const Icon(Icons.chevron_right, color: Color(0xFF555B61)),
+    trailing: Icon(Icons.chevron_right, color: context.panelMuted),
     onTap: onTap,
   );
 }

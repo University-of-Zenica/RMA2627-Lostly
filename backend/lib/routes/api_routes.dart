@@ -45,7 +45,21 @@ class ApiRoutes {
     router.post('/api/auth/reset-password', authController.resetPassword);
     router.get('/api/categories', catalogController.categories);
     router.get('/api/groups', catalogController.groups);
-    router.get('/api/reports', reportController.list);
+    router.get(
+      '/api/reports',
+      (Request request) => request.headers.containsKey('authorization')
+          ? _protected(reportController.list)(request)
+          : reportController.list(request),
+    );
+    router.post('/api/reports', _protected(reportController.publish));
+    router.get(
+      '/api/reports/publication-options',
+      _protected(reportController.publicationOptions),
+    );
+    router.patch(
+      '/api/users/me/nearby-location',
+      _protected(userSettingsController.updateNearbyLocation),
+    );
     router.get('/api/matches/summary', matchController.summary);
     router.get('/api/users/me/reports', _protected(reportController.mine));
     router.get('/api/users/me/summary', _protected(reportController.summary));

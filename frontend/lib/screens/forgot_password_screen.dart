@@ -1,3 +1,5 @@
+import '../app/language.dart';
+
 import 'package:flutter/material.dart';
 
 import '../components/lostly_auth_layout.dart';
@@ -74,7 +76,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         const SizedBox(height: 12),
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Nazad na prijavu'),
+          child: const LocalizedText('Nazad na prijavu', 'Back to sign in'),
         ),
       ],
     );

@@ -1,3 +1,5 @@
+import '../app/language.dart';
+
 import 'package:flutter/material.dart';
 
 import '../components/lostly_auth_layout.dart';
@@ -106,7 +108,10 @@ class _LoginScreenState extends State<LoginScreen> {
               context,
               MaterialPageRoute(builder: (_) => const ForgotPasswordScreen()),
             ),
-            child: const Text('Zaboravljena lozinka?'),
+            child: const LocalizedText(
+              'Zaboravljena lozinka?',
+              'Forgot password?',
+            ),
           ),
         ),
         const SizedBox(height: 32),

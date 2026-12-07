@@ -6,7 +6,7 @@ class NotificationRepository {
   final Connection _database;
 
   static const _feed = '''
-    FROM notification_feed n
+    FROM (SELECT * FROM notification_feed UNION ALL SELECT * FROM nearby_notification_feed) n
     LEFT JOIN notification_reads r USING (user_id, notification_key)
     LEFT JOIN user_settings s USING (user_id)
     WHERE n.user_id = \$1 AND CASE n.kind

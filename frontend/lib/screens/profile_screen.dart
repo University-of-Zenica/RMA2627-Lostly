@@ -1,6 +1,9 @@
+import '../app/language.dart';
+
 import 'package:flutter/material.dart';
 
 import '../components/profile_surface.dart';
+import '../components/report_photo.dart';
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
@@ -68,29 +71,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Future<void> _showProfileList(String title, List<String> entries) =>
-      showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
-        builder: (context) => SafeArea(
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              ListTile(
-                title: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (entries.isEmpty) const ListTile(title: Text('Nema unosa.')),
-              for (final entry in entries) ListTile(title: Text(entry)),
-            ],
+  Future<void> _showProfileList(
+    String title,
+    List<String> entries,
+  ) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+            ),
           ),
-        ),
-      );
+          if (entries.isEmpty)
+            const ListTile(title: LocalizedText('Nema unosa.', 'No entries.')),
+          for (final entry in entries) ListTile(title: Text(entry)),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _openChats() async {
     await Navigator.of(context).push<void>(
@@ -114,7 +117,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: profileCanvas,
+    backgroundColor: context.pageCanvas,
     body: SafeArea(
       child: RefreshIndicator(
         onRefresh: () async {
@@ -138,12 +141,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 children: [
                   const SizedBox(height: 180),
                   const Center(
-                    child: Text('Profil se trenutno ne može učitati.'),
+                    child: LocalizedText(
+                      'Profil se trenutno ne može učitati.',
+                      'Could not load the profile.',
+                    ),
                   ),
                   Center(
                     child: TextButton(
                       onPressed: _reload,
-                      child: const Text('Pokušaj ponovo'),
+                      child: const LocalizedText('Pokušaj ponovo', 'Try again'),
                     ),
                   ),
                 ],
@@ -163,7 +169,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Align(
                   alignment: Alignment.topRight,
                   child: IconButton(
-                    tooltip: 'Postavke',
+                    tooltip: context.tr('Postavke', 'Settings'),
                     onPressed: _openSettings,
                     icon: const Icon(Icons.settings_outlined, size: 28),
                   ),
@@ -197,8 +203,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               if (_user.createdAt case final date?)
                                 'članstvo od ${date.year}.',
                             ].join(', '),
-                            style: const TextStyle(
-                              color: LostlyColors.mutedText,
+                            style: TextStyle(
+                              color: context.panelMuted,
                               fontSize: 15,
                             ),
                           ),
@@ -208,13 +214,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               padding: EdgeInsets.zero,
                               minimumSize: const Size(0, 30),
                               alignment: Alignment.centerLeft,
-                              foregroundColor: LostlyColors.text,
+                              foregroundColor: context.panelText,
                               textStyle: const TextStyle(
                                 decoration: TextDecoration.underline,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            child: const Text('Uredi profil'),
+                            child: const LocalizedText(
+                              'Uredi profil',
+                              'Edit profile',
+                            ),
                           ),
                         ],
                       ),
@@ -236,7 +245,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       label: _activeLabel(
                         data.reports.where((report) => !report.isClosed).length,
                       ),
-                      color: const Color(0xFFE2E5E7),
+                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
                       foreground: const Color(0xFF555B61),
                     ),
                   ],
@@ -275,7 +284,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Container(
                   padding: const EdgeInsets.all(4),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFE2E5E7),
+                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Row(
@@ -304,7 +313,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _showClosed
                             ? 'Još nemate zatvorenih prijava.'
                             : 'Nemate aktivnih prijava.',
-                        style: const TextStyle(color: LostlyColors.mutedText),
+                        style: TextStyle(color: context.panelMuted),
                       ),
                     ),
                   )
@@ -342,8 +351,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
           } else if (index == 3) {
             _openChats();
           } else if (index == 1) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text('Mapa uskoro stiže.')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: LocalizedText(
+                  'Mapa uskoro stiže.',
+                  'The map is coming soon.',
+                ),
+              ),
+            );
           }
         },
       ),
@@ -457,7 +472,7 @@ class _ReportTab extends StatelessWidget {
         height: 42,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? Colors.white : Colors.transparent,
+          color: selected ? context.panelColor : Colors.transparent,
           borderRadius: BorderRadius.circular(16),
           boxShadow: selected
               ? const [
@@ -474,7 +489,7 @@ class _ReportTab extends StatelessWidget {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: selected ? LostlyColors.text : LostlyColors.mutedText,
+            color: selected ? context.panelText : context.panelMuted,
           ),
         ),
       ),
@@ -523,9 +538,7 @@ class _ProfileReportCard extends StatelessWidget {
                             ),
                             Text(
                               _dateLabel(report.createdAt),
-                              style: const TextStyle(
-                                color: LostlyColors.mutedText,
-                              ),
+                              style: TextStyle(color: context.panelMuted),
                             ),
                           ],
                         ),
@@ -544,19 +557,17 @@ class _ProfileReportCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const _TicketDivider(),
+              Divider(height: 24, color: context.panelOutline),
               Padding(
-                padding: const EdgeInsets.only(left: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 2),
                 child: Row(
                   children: [
-                    _Barcode(),
-                    const SizedBox(width: 12),
                     Expanded(
                       child: Text(
                         report.code,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: 'Barlow Condensed',
-                          color: profileMuted,
+                          color: context.panelMuted,
                           fontSize: 15,
                           letterSpacing: .8,
                           fontWeight: FontWeight.w700,
@@ -619,10 +630,12 @@ class MyReportScreen extends StatefulWidget {
     super.key,
     required this.report,
     required this.apiService,
+    this.showMatchesOnOpen = false,
   });
 
   final ItemReport report;
   final LostlyApiService apiService;
+  final bool showMatchesOnOpen;
 
   @override
   State<MyReportScreen> createState() => _MyReportScreenState();
@@ -633,6 +646,30 @@ class _MyReportScreenState extends State<MyReportScreen> {
   late Future<List<ReportMatch>> _matches = _loadMatches();
   ReportMatch? _returnMatch;
   bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showMatchesOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _showInitialMatches(),
+      );
+    }
+  }
+
+  Future<void> _showInitialMatches() async {
+    if (!mounted) return;
+    try {
+      final matches = await _matches;
+      if (mounted &&
+          matches.isNotEmpty &&
+          ModalRoute.isCurrentOf(context) == true) {
+        _showMatches(matches);
+      }
+    } on LostlyApiException {
+      // The activity timeline already shows a retry action.
+    }
+  }
 
   Future<List<ReportMatch>> _loadMatches() async {
     final matches = await widget.apiService.getReportMatches(_report.id);
@@ -691,7 +728,12 @@ class _MyReportScreenState extends State<MyReportScreen> {
       await widget.apiService.flagPotentialTheft(_report.id);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Prijava je označena za provjeru.')),
+          const SnackBar(
+            content: LocalizedText(
+              'Prijava je označena za provjeru.',
+              'The report was flagged for review.',
+            ),
+          ),
         );
       }
     } on LostlyApiException catch (error) {
@@ -749,9 +791,9 @@ class _MyReportScreenState extends State<MyReportScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: profileCanvas,
+    backgroundColor: context.pageCanvas,
     appBar: profileAppBar(
-      'Moja prijava',
+      context.tr('Moja prijava', 'My report'),
       actions: [
         if (!_report.isClosed)
           IconButton(
@@ -771,8 +813,9 @@ class _MyReportScreenState extends State<MyReportScreen> {
               children: [
                 _ReportDetailCard(report: _report),
                 const SizedBox(height: 24),
-                const Text(
+                const LocalizedText(
                   'Tok',
+                  'Activity',
                   style: TextStyle(
                     fontFamily: 'Barlow Condensed',
                     fontSize: 28,
@@ -875,7 +918,10 @@ class _MyReportScreenState extends State<MyReportScreen> {
                     child: OutlinedButton.icon(
                       onPressed: _isSubmitting ? null : _editReport,
                       icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Uredi prijavu'),
+                      label: const LocalizedText(
+                        'Uredi prijavu',
+                        'Edit report',
+                      ),
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -896,19 +942,23 @@ class _MyReportScreenState extends State<MyReportScreen> {
                                 strokeWidth: 2,
                               ),
                             )
-                          : const Text('Zatvori prijavu'),
+                          : const LocalizedText(
+                              'Zatvori prijavu',
+                              'Close report',
+                            ),
                     ),
                   ),
                   TextButton.icon(
                     onPressed: _isSubmitting ? null : _flagPotentialTheft,
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.shield_outlined,
-                      color: Color(0xFFB63C24),
+                      color: Theme.of(context).colorScheme.error,
                     ),
-                    label: const Text(
+                    label: LocalizedText(
                       'Označi kao potencijalno ukradeno',
+                      'Flag as potentially stolen',
                       style: TextStyle(
-                        color: Color(0xFFB63C24),
+                        color: Theme.of(context).colorScheme.error,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -988,8 +1038,8 @@ class _ReportDetailCard extends StatelessWidget {
                           Flexible(
                             child: Text(
                               location,
-                              style: const TextStyle(
-                                color: profileMuted,
+                              style: TextStyle(
+                                color: context.panelMuted,
                                 fontSize: 14,
                               ),
                             ),
@@ -1008,7 +1058,7 @@ class _ReportDetailCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: const Color(0xFFF4F5F6),
+                color: Theme.of(context).colorScheme.surfaceContainerHigh,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Row(
@@ -1018,32 +1068,30 @@ class _ReportDetailCard extends StatelessWidget {
                         ? Icons.description_outlined
                         : Icons.lock_outline,
                     size: 18,
-                    color: profileMuted,
+                    color: context.panelMuted,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       detail,
-                      style: const TextStyle(color: profileMuted, fontSize: 14),
+                      style: TextStyle(color: context.panelMuted, fontSize: 14),
                     ),
                   ),
                 ],
               ),
             ),
           ],
-          const _TicketDivider(),
+          Divider(height: 24, color: context.panelOutline),
           Row(
             children: [
-              _Barcode(),
-              const SizedBox(width: 12),
               Expanded(
                 child: Text(
                   report.code,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: 'Barlow Condensed',
                     fontSize: 15,
                     letterSpacing: .8,
-                    color: LostlyColors.mutedText,
+                    color: context.panelMuted,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1051,9 +1099,9 @@ class _ReportDetailCard extends StatelessWidget {
               Flexible(
                 flex: 2,
                 child: Text(
-                  _dateTimeLabel(context, report.createdAt),
+                  _incidentDateLabel(context, report),
                   textAlign: TextAlign.end,
-                  style: const TextStyle(color: LostlyColors.mutedText),
+                  style: TextStyle(color: context.panelMuted),
                 ),
               ),
             ],
@@ -1084,16 +1132,28 @@ class _TimelineStep extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: last ? 38 : 52,
-    child: InkWell(
+  Widget build(BuildContext context) {
+    final markerColor = context.isDark
+        ? LostlyColors.signal
+        : LostlyColors.graphite;
+    return InkWell(
       onTap: onTap,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Stack(
         children: [
-          SizedBox(
-            width: 24,
-            child: Column(
+          if (!last)
+            Positioned(
+              left: 11,
+              top: 23,
+              bottom: 0,
+              width: 2,
+              child: ColoredBox(
+                color: complete ? markerColor : context.panelOutline,
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.only(bottom: last ? 6 : 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
                   width: 24,
@@ -1101,75 +1161,60 @@ class _TimelineStep extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: complete
-                        ? LostlyColors.graphite
+                        ? markerColor
                         : current
                         ? LostlyColors.signal
-                        : Colors.transparent,
-                    border: current
-                        ? Border.all(color: const Color(0xFFFFE49B), width: 3)
-                        : !complete
-                        ? const Border.fromBorderSide(
-                            BorderSide(color: LostlyColors.border, width: 2),
-                          )
-                        : null,
+                        : context.pageCanvas,
+                    border: complete
+                        ? null
+                        : Border.all(
+                            color: current
+                                ? LostlyColors.signalSoft
+                                : context.panelOutline,
+                            width: current ? 3 : 2,
+                          ),
                   ),
                   child: complete
                       ? Icon(
                           icon,
-                          size: 18,
-                          color: complete
-                              ? LostlyColors.signal
-                              : LostlyColors.graphite,
+                          size: 17,
+                          color: context.isDark
+                              ? LostlyColors.graphite
+                              : LostlyColors.signal,
                         )
                       : null,
                 ),
-                if (!last)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      color: complete ? LostlyColors.graphite : profileDivider,
-                    ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: complete || current
+                              ? context.panelText
+                              : context.panelMuted,
+                        ),
+                      ),
+                      if (subtitle case final text?) ...[
+                        const SizedBox(height: 2),
+                        Text(text, style: TextStyle(color: context.panelMuted)),
+                      ],
+                    ],
                   ),
+                ),
+                if (onTap != null)
+                  Icon(Icons.chevron_right, color: context.panelMuted),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: complete || current
-                          ? LostlyColors.text
-                          : LostlyColors.mutedText,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  if (subtitle case final text?)
-                    Text(
-                      text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: LostlyColors.mutedText),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          if (onTap != null)
-            const Icon(Icons.chevron_right, color: LostlyColors.mutedText),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ReportMatchesSheet extends StatelessWidget {
@@ -1181,9 +1226,9 @@ class _ReportMatchesSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     height: MediaQuery.sizeOf(context).height * .72,
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    decoration: BoxDecoration(
+      color: context.panelColor,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
     ),
     child: SafeArea(
       child: Column(
@@ -1236,7 +1281,7 @@ class _ReportMatchTile extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(14),
     decoration: BoxDecoration(
-      color: const Color(0xFFF4F5F6),
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(18),
     ),
     child: Row(
@@ -1256,7 +1301,7 @@ class _ReportMatchTile extends StatelessWidget {
                   match.reporter,
                   if (match.location?.isNotEmpty == true) match.location!,
                 ].join(' · '),
-                style: const TextStyle(color: LostlyColors.mutedText),
+                style: TextStyle(color: context.panelMuted),
               ),
             ],
           ),
@@ -1296,9 +1341,9 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
   Widget build(BuildContext context) => Container(
     height: MediaQuery.sizeOf(context).height * .82,
     padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    decoration: BoxDecoration(
+      color: context.panelColor,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
     ),
     child: SafeArea(
       child: Column(
@@ -1314,8 +1359,9 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
           const SizedBox(height: 16),
           const Align(
             alignment: Alignment.centerLeft,
-            child: Text(
+            child: LocalizedText(
               'Zatvori prijavu',
+              'Close report',
               style: TextStyle(
                 fontFamily: 'Barlow Condensed',
                 fontSize: 30,
@@ -1329,8 +1375,9 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
               children: [
                 _ClosedPreview(report: widget.report, reason: _reason),
                 const SizedBox(height: 14),
-                const Text(
+                const LocalizedText(
                   'Zašto zatvarate prijavu?',
+                  'Why are you closing this report?',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
@@ -1378,7 +1425,7 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
                 background: LostlyColors.graphite,
                 foreground: Colors.white,
               ),
-              child: const Text('Zatvori prijavu'),
+              child: const LocalizedText('Zatvori prijavu', 'Close report'),
             ),
           ),
           TextButton(
@@ -1390,7 +1437,7 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            child: const Text('Odustani'),
+            child: const LocalizedText('Odustani', 'Cancel'),
           ),
         ],
       ),
@@ -1508,11 +1555,9 @@ class _CloseReasonOption extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 8),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.panelColor,
             border: Border.all(
-              color: isSelected
-                  ? LostlyColors.graphite
-                  : const Color(0xFFD9DEE1),
+              color: isSelected ? context.panelText : const Color(0xFFD9DEE1),
               width: isSelected ? 2 : 1,
             ),
             borderRadius: BorderRadius.circular(14),
@@ -1546,8 +1591,8 @@ class _CloseReasonOption extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         subtitle!,
-                        style: const TextStyle(
-                          color: LostlyColors.mutedText,
+                        style: TextStyle(
+                          color: context.panelMuted,
                           fontSize: 13,
                         ),
                       ),
@@ -1601,7 +1646,12 @@ class _EditReportSheetState extends State<_EditReportSheet> {
     final title = _titleController.text.trim();
     if (title.isEmpty || title.length > 180) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Unesite naziv do 180 znakova.')),
+        const SnackBar(
+          content: LocalizedText(
+            'Unesite naziv do 180 znakova.',
+            'Enter a name of up to 180 characters.',
+          ),
+        ),
       );
       return;
     }
@@ -1696,9 +1746,9 @@ class _BottomForm extends StatelessWidget {
       20,
       20 + MediaQuery.viewInsetsOf(context).bottom,
     ),
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    decoration: BoxDecoration(
+      color: context.panelColor,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
     ),
     child: SafeArea(
       child: SingleChildScrollView(
@@ -1727,7 +1777,7 @@ class _BottomForm extends StatelessWidget {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Sačuvaj'),
+                    : const LocalizedText('Sačuvaj', 'Save'),
               ),
             ),
           ],
@@ -1757,18 +1807,22 @@ class _ItemIcon extends StatelessWidget {
       ),
       borderRadius: BorderRadius.circular(size * .2),
     ),
-    child: Icon(
-      report.category.toLowerCase().contains('ključ')
-          ? Icons.key
-          : report.category.toLowerCase().contains('telefon')
-          ? Icons.smartphone
-          : report.category.toLowerCase().contains('dokument')
-          ? Icons.badge_outlined
-          : Icons.account_balance_wallet_outlined,
-      color: report.category.toLowerCase().contains('ključ')
-          ? const Color(0xFF536A78)
-          : const Color(0xFFD7DADD),
-      size: size * .5,
+    clipBehavior: Clip.antiAlias,
+    child: ReportPhoto(
+      url: report.photoUrl,
+      placeholder: Icon(
+        report.category.toLowerCase().contains('ključ')
+            ? Icons.key
+            : report.category.toLowerCase().contains('telefon')
+            ? Icons.smartphone
+            : report.category.toLowerCase().contains('dokument')
+            ? Icons.badge_outlined
+            : Icons.account_balance_wallet_outlined,
+        color: report.category.toLowerCase().contains('ključ')
+            ? const Color(0xFF536A78)
+            : const Color(0xFFD7DADD),
+        size: size * .5,
+      ),
     ),
   );
 }
@@ -1819,26 +1873,6 @@ class _StatusTag extends StatelessWidget {
   );
 }
 
-class _Barcode extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 72,
-    height: 22,
-    child: Row(
-      children: List.generate(
-        18,
-        (index) => Expanded(
-          flex: index % 3 == 0 || index % 5 == 0 ? 2 : 1,
-          child: Container(
-            margin: const EdgeInsets.only(right: 1),
-            color: index.isEven ? LostlyColors.graphite : Colors.white,
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
 class _TicketHole extends StatelessWidget {
   const _TicketHole();
 
@@ -1848,41 +1882,11 @@ class _TicketHole extends StatelessWidget {
     height: 14,
     margin: const EdgeInsets.only(top: 8),
     decoration: BoxDecoration(
-      color: profileCanvas,
+      color: context.pageCanvas,
       shape: BoxShape.circle,
-      border: Border.all(color: const Color(0xFFE6E9EB), width: 3),
+      border: Border.all(color: context.panelOutline, width: 3),
     ),
   );
-}
-
-class _TicketDivider extends StatelessWidget {
-  const _TicketDivider();
-
-  @override
-  Widget build(BuildContext context) => const SizedBox(
-    width: double.infinity,
-    height: 29,
-    child: CustomPaint(painter: _TicketDividerPainter()),
-  );
-}
-
-class _TicketDividerPainter extends CustomPainter {
-  const _TicketDividerPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final y = size.height / 2;
-    final dash = Paint()..color = const Color(0xFFCDD2D6);
-    for (var x = 0.0; x + 2 <= size.width; x += 3) {
-      canvas.drawLine(Offset(x, y), Offset(x + 2, y), dash);
-    }
-    final cutout = Paint()..color = profileCanvas;
-    canvas.drawCircle(Offset(-14, y), 8, cutout);
-    canvas.drawCircle(Offset(size.width + 14, y), 8, cutout);
-  }
-
-  @override
-  bool shouldRepaint(_TicketDividerPainter oldDelegate) => false;
 }
 
 String _dateTimeLabel(BuildContext context, DateTime date) {
@@ -1890,6 +1894,20 @@ String _dateTimeLabel(BuildContext context, DateTime date) {
   final label = MaterialLocalizations.of(context)
       .formatTimeOfDay(time, alwaysUse24HourFormat: true);
   return '${_dateLabel(date)}, $label';
+}
+
+String _incidentDateLabel(BuildContext context, ItemReport report) {
+  final date = DateTime.tryParse(report.occurredOn ?? '');
+  if (date == null) return _dateTimeLabel(context, report.createdAt);
+  return [
+    DateUtils.isSameDay(date, DateTime.now())
+        ? context.tr('Danas', 'Today')
+        : MaterialLocalizations.of(context).formatCompactDate(date),
+    if (report.occurredTime == 'morning')
+      context.tr('ujutro', 'morning')
+    else if (report.occurredTime case final time?)
+      context.tr('oko $time', 'around $time'),
+  ].join(', ');
 }
 
 String _locationCode(String location) => location.characters

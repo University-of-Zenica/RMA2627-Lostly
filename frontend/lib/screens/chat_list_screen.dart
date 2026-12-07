@@ -1,3 +1,6 @@
+import '../app/language.dart';
+import '../components/profile_surface.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -95,7 +98,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
       appBar: AppBar(
         automaticallyImplyLeading: false,
         titleSpacing: 20,
-        title: Text('Poruke', style: Theme.of(context).textTheme.displaySmall),
+        title: LocalizedText(
+          'Poruke',
+          'Messages',
+          style: Theme.of(context).textTheme.displaySmall,
+        ),
         actions: [
           IconButton(
             tooltip: 'Pretraži poruke',
@@ -119,11 +126,15 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   label: Text(label),
                   selected: _filter == filter,
                   showCheckmark: false,
-                  selectedColor: LostlyColors.graphite,
+                  selectedColor: context.isDark
+                      ? LostlyColors.signalSoft
+                      : LostlyColors.graphite,
                   labelStyle: TextStyle(
                     color: _filter == filter
-                        ? LostlyColors.white
-                        : LostlyColors.graphite,
+                        ? (context.isDark
+                              ? LostlyColors.graphite
+                              : Colors.white)
+                        : context.panelText,
                   ),
                   onSelected: (_) => setState(() => _filter = filter),
                 ),
@@ -137,10 +148,12 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   : Text(_error!),
             )
           else if (chats.isEmpty)
-            const Center(child: Text('Nema razgovora.'))
+            const Center(
+              child: LocalizedText('Nema razgovora.', 'No conversations.'),
+            )
           else
             Material(
-              color: LostlyColors.white,
+              color: context.panelColor,
               borderRadius: BorderRadius.circular(18),
               clipBehavior: Clip.antiAlias,
               child: Column(

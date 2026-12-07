@@ -1,11 +1,116 @@
+import 'dart:convert';
+
 import 'package:postgres/postgres.dart';
+
+import '../models/report_submission.dart';
 
 class ReportRepository {
   ReportRepository(this._database);
 
   final Connection _database;
 
+  Future<List<Map<String, Object?>>> publicationOptions(String userId) async {
+    final rows = await _database.execute(
+      '''SELECT g.group_id, g.name, e.event_id, e.name
+      FROM groups g
+      LEFT JOIN LATERAL (
+        SELECT event_id, name FROM events WHERE group_id = g.group_id
+        UNION ALL SELECT NULL::uuid, NULL::varchar
+      ) e ON TRUE
+      WHERE NOT g.is_private OR EXISTS (
+        SELECT 1 FROM group_members WHERE group_id = g.group_id AND user_id = \$1
+      )
+      ORDER BY g.name, e.name NULLS FIRST''',
+      parameters: [userId],
+    );
+    return [
+      for (final row in rows)
+        {
+          'groupId': row[0].toString(),
+          'group': row[1],
+          'eventId': row[2]?.toString(),
+          'event': row[3],
+        },
+    ];
+  }
+
+  Future<Map<String, Object?>?> publish(
+    String userId,
+    ReportSubmission submission,
+  ) async {
+    final inserted = await _database.runTx((tx) async {
+      // Serialize publication so concurrent opposite reports can see one another.
+      await tx.execute('SELECT pg_advisory_xact_lock(57201920)');
+      final result = await tx.execute(
+        '''WITH input AS (SELECT \$2::jsonb AS d)
+        INSERT INTO item_reports (
+          report_id, user_id, category_id, title, description, type,
+          private_detail, location_name, location_lat, location_lng, location_radius_m,
+          occurred_on, occurred_time, colors, group_id, event_id
+        )
+        SELECT (d->>'id')::uuid, \$1, c.category_id, d->>'title',
+          NULLIF(d->>'description', ''), d->>'type', NULLIF(d->>'privateDetail', ''),
+          d->>'location', ROUND((d->>'latitude')::numeric, 3),
+          ROUND((d->>'longitude')::numeric, 3), (d->>'radius')::int,
+          (d->>'occurredOn')::date, d->>'occurredTime',
+          ARRAY(SELECT jsonb_array_elements_text(d->'colors')), g.group_id, e.event_id
+        FROM input JOIN categories c ON c.name = d->>'category'
+        LEFT JOIN groups g ON g.group_id = (d->>'groupId')::uuid
+        LEFT JOIN events e ON e.event_id = (d->>'eventId')::uuid AND e.group_id = g.group_id
+        WHERE (d->>'eventId' IS NULL OR e.event_id IS NOT NULL)
+          AND (d->>'groupId' IS NULL OR (g.group_id IS NOT NULL AND (
+            NOT g.is_private OR EXISTS (
+              SELECT 1 FROM group_members WHERE group_id = g.group_id AND user_id = \$1
+            ))))
+          AND EXISTS (SELECT 1 FROM users WHERE user_id = \$1 AND is_active)
+        ON CONFLICT (report_id) DO NOTHING RETURNING report_id''',
+        parameters: [userId, jsonEncode(submission.data)],
+      );
+      if (result.isEmpty) return false;
+      final reportId = submission.data['id'];
+      for (final (index, photo)
+          in (submission.data['photos'] as List).indexed) {
+        await tx.execute(
+          'INSERT INTO item_photos (report_id, photo_url, position) VALUES (\$1, \$2, \$3)',
+          parameters: [reportId, 'data:image/png;base64,$photo', index],
+        );
+      }
+      await tx.execute(
+        '''INSERT INTO matches (lost_report_id, found_report_id, similarity_score)
+        SELECT CASE WHEN r.type = 'LOST' THEN r.report_id ELSE other.report_id END,
+          CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE other.report_id END,
+          CASE WHEN LOWER(other.title) = LOWER(r.title) THEN .90
+               WHEN other.colors && r.colors THEN .78 ELSE .65 END
+        FROM item_reports r JOIN item_reports other ON other.category_id = r.category_id
+        LEFT JOIN groups g ON g.group_id = r.group_id
+        LEFT JOIN groups og ON og.group_id = other.group_id
+        WHERE r.report_id = \$1 AND other.type <> r.type AND other.status = 'OPEN'
+          AND other.user_id <> r.user_id
+          AND ((NOT COALESCE(g.is_private, FALSE) AND NOT COALESCE(og.is_private, FALSE))
+               OR r.group_id = other.group_id)
+          AND ABS(COALESCE(other.occurred_on, other.created_at::date) - r.occurred_on) <= 30
+          AND ABS(other.location_lat - r.location_lat) <= .045
+          AND ABS(other.location_lng - r.location_lng) <= .065
+        ORDER BY 3 DESC, other.created_at DESC LIMIT 20
+        ON CONFLICT (lost_report_id, found_report_id) DO NOTHING''',
+        parameters: [reportId],
+      );
+      return true;
+    });
+    final id = submission.data['id'];
+    // A retry with the same report ID returns the existing publication.
+    if (!inserted) {
+      final existing = await _database.execute(
+        'SELECT 1 FROM item_reports WHERE report_id = \$1 AND user_id = \$2',
+        parameters: [id, userId],
+      );
+      if (existing.isEmpty) return null;
+    }
+    return (await userReports(userId, reportId: id as String)).firstOrNull;
+  }
+
   Future<List<Map<String, Object?>>> searchReports({
+    String? userId,
     required String? query,
     required String? status,
     required String? category,
@@ -20,12 +125,13 @@ class ReportRepository {
       'r.location_name, c.name AS category, g.name AS group_name, '
       'u.name AS reporter_name, '
       '(SELECT p.photo_url FROM item_photos p '
-      'WHERE p.report_id = r.report_id ORDER BY p.created_at LIMIT 1) AS photo_url '
+      'WHERE p.report_id = r.report_id ORDER BY p.position, p.created_at LIMIT 1) AS photo_url '
       'FROM item_reports r '
       'JOIN categories c ON c.category_id = r.category_id '
       'JOIN users u ON u.user_id = r.user_id '
       'LEFT JOIN groups g ON g.group_id = r.group_id '
-      'WHERE r.status = \'OPEN\' '
+      'WHERE r.status = \'OPEN\' AND (NOT COALESCE(g.is_private, FALSE) OR EXISTS '
+      '(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$9::uuid)) '
       'AND (\$1::text IS NULL OR r.title ILIKE \'%\' || \$1 || \'%\' '
       'OR COALESCE(r.description, \'\') ILIKE \'%\' || \$1 || \'%\' '
       'OR COALESCE(r.location_name, \'\') ILIKE \'%\' || \$1 || \'%\') '
@@ -54,6 +160,7 @@ class ReportRepository {
         radiusKm,
         latitude,
         longitude,
+        userId,
       ],
     );
 
@@ -74,25 +181,28 @@ class ReportRepository {
     }).toList();
   }
 
-  Future<List<Map<String, Object?>>> userReports(String userId) async {
+  Future<List<Map<String, Object?>>> userReports(
+    String userId, {
+    String? reportId,
+  }) async {
     final result = await _database.execute(
       'SELECT r.report_id, r.title, r.description, r.type, r.created_at, '
       'r.location_name, c.name AS category, g.name AS group_name, '
       'u.name AS reporter_name, '
       '(SELECT p.photo_url FROM item_photos p '
-      'WHERE p.report_id = r.report_id ORDER BY p.created_at LIMIT 1) AS photo_url, '
+      'WHERE p.report_id = r.report_id ORDER BY p.position, p.created_at LIMIT 1) AS photo_url, '
       'r.status, r.closed_reason, '
       '(SELECT COUNT(*) FROM matches m WHERE r.report_id IN '
       '(m.lost_report_id, m.found_report_id)), '
       '(SELECT p.status FROM matches m JOIN pickup_requests p USING (match_id) '
       'WHERE r.report_id IN (m.lost_report_id, m.found_report_id) '
-      'ORDER BY p.created_at DESC LIMIT 1), r.private_detail '
+      'ORDER BY p.created_at DESC LIMIT 1), r.private_detail, r.occurred_on::text, r.occurred_time '
       'FROM item_reports r '
       'JOIN categories c ON c.category_id = r.category_id '
       'JOIN users u ON u.user_id = r.user_id '
       'LEFT JOIN groups g ON g.group_id = r.group_id '
-      'WHERE r.user_id = \$1 ORDER BY r.created_at DESC',
-      parameters: [userId],
+      'WHERE r.user_id = \$1 AND (\$2::uuid IS NULL OR r.report_id = \$2) ORDER BY r.created_at DESC',
+      parameters: [userId, reportId],
     );
     return result.map((row) {
       final createdAt = row[4]! as DateTime;
@@ -112,6 +222,8 @@ class ReportRepository {
         'matchCount': row[12],
         'requestStatus': row[13],
         'privateDetail': row[14],
+        'occurredOn': row[15],
+        'occurredTime': row[16],
       };
     }).toList();
   }

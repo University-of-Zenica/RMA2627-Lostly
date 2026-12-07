@@ -13,7 +13,6 @@ const profileShadow = [
 ];
 
 AppBar profileAppBar(String title, {List<Widget>? actions}) => AppBar(
-  backgroundColor: profileCanvas,
   leading: const BackButton(),
   leadingWidth: 56,
   titleSpacing: 8,
@@ -36,13 +35,28 @@ class ProfileSurface extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(borderRadius: shape, boxShadow: profileShadow),
       child: Material(
-        color: Colors.white,
+        color: context.isDark
+            ? Theme.of(context).colorScheme.surfaceContainer
+            : Colors.white,
         borderRadius: shape,
         clipBehavior: Clip.antiAlias,
         child: child,
       ),
     );
   }
+}
+
+extension LostlySurfaceColors on BuildContext {
+  bool get isDark => Theme.of(this).brightness == Brightness.dark;
+  Color get pageCanvas =>
+      isDark ? Theme.of(this).colorScheme.surface : profileCanvas;
+  Color get panelColor =>
+      isDark ? Theme.of(this).colorScheme.surfaceContainer : Colors.white;
+  Color get panelText => Theme.of(this).colorScheme.onSurface;
+  Color get panelMuted =>
+      isDark ? Theme.of(this).colorScheme.onSurfaceVariant : profileMuted;
+  Color get panelOutline =>
+      isDark ? Theme.of(this).colorScheme.outlineVariant : profileDivider;
 }
 
 class ProfileAvatar extends StatelessWidget {

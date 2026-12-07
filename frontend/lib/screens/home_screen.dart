@@ -1,3 +1,5 @@
+import '../components/profile_surface.dart';
+
 import 'package:flutter/material.dart';
 
 import '../models/item_report.dart';
@@ -6,6 +8,9 @@ import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_list_screen.dart';
+import 'report_item_screen.dart';
+import '../app/language.dart';
+import '../components/report_photo.dart';
 import 'profile_screen.dart';
 import 'notifications_screen.dart';
 
@@ -122,7 +127,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: LostlyColors.canvas,
+      backgroundColor: context.pageCanvas,
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {
@@ -160,8 +165,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
+              const LocalizedText(
                 'Izgubljeno i pronađeno',
+                'Lost and found',
                 style: TextStyle(
                   fontFamily: 'Barlow Condensed',
                   fontSize: 38,
@@ -223,8 +229,9 @@ class _HomeScreenState extends State<HomeScreen> {
               Row(
                 children: [
                   const Expanded(
-                    child: Text(
+                    child: LocalizedText(
                       'Najnovije',
+                      'Newest',
                       style: TextStyle(
                         fontFamily: 'Barlow Condensed',
                         fontSize: 28,
@@ -234,7 +241,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   TextButton(
                     onPressed: () => _openResults(),
-                    child: const Text('Prvo najnovije'),
+                    child: const LocalizedText(
+                      'Prvo najnovije',
+                      'Newest first',
+                    ),
                   ),
                 ],
               ),
@@ -276,15 +286,23 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Prijavljivanje predmeta uskoro stiže.'),
-          ),
-        ),
+        onPressed: () async {
+          final published = await Navigator.of(context).push<bool>(
+            MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
+          );
+          if (published == true && mounted) {
+            final reports = _api.getReports();
+            final matches = _api.getMatchSummary();
+            setState(() {
+              _reports = reports;
+              _matches = matches;
+            });
+          }
+        },
         backgroundColor: LostlyColors.signal,
         foregroundColor: LostlyColors.graphite,
         icon: const Icon(Icons.add),
-        label: const Text('Prijavi predmet'),
+        label: Text(context.tr('Prijavi predmet', 'Report an item')),
       ),
       bottomNavigationBar: LostlyNavigation(
         apiService: _api,
@@ -409,7 +427,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: LostlyColors.canvas,
+      backgroundColor: context.pageCanvas,
       body: SafeArea(
         child: Column(
           children: [
@@ -427,7 +445,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       alignment: Alignment.centerLeft,
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.panelColor,
                         borderRadius: BorderRadius.circular(18),
                         boxShadow: const [
                           BoxShadow(
@@ -517,7 +535,12 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                               setState(() => _reports = _loadReports()),
                         )
                       : reports == null || reports.isEmpty
-                      ? const Center(child: Text('Nema rezultata pretrage.'))
+                      ? const Center(
+                          child: LocalizedText(
+                            'Nema rezultata pretrage.',
+                            'No search results.',
+                          ),
+                        )
                       : Column(
                           children: [
                             Padding(
@@ -541,13 +564,11 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                                   ),
                                   Text(
                                     'u krugu od ${_formatRadius(_filters.radiusKm)}',
-                                    style: const TextStyle(
-                                      color: LostlyColors.mutedText,
-                                    ),
+                                    style: TextStyle(color: context.panelMuted),
                                   ),
                                   const Icon(Icons.swap_vert),
                                   const SizedBox(width: 4),
-                                  const Text('Najnovije'),
+                                  const LocalizedText('Najnovije', 'Newest'),
                                 ],
                               ),
                             ),
@@ -625,7 +646,7 @@ class _SearchEntry extends StatelessWidget {
     height: 58,
     padding: const EdgeInsets.symmetric(horizontal: 12),
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: context.panelColor,
       borderRadius: BorderRadius.circular(18),
       boxShadow: const [
         BoxShadow(
@@ -689,10 +710,16 @@ class _QuickFilter extends StatelessWidget {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(0, 42),
         padding: const EdgeInsets.symmetric(horizontal: 14),
-        backgroundColor: selected ? LostlyColors.graphite : Colors.white,
-        foregroundColor: selected ? Colors.white : LostlyColors.graphite,
+        backgroundColor: selected
+            ? (context.isDark ? LostlyColors.signalSoft : LostlyColors.graphite)
+            : context.panelColor,
+        foregroundColor: selected
+            ? (context.isDark ? LostlyColors.graphite : Colors.white)
+            : context.panelText,
         side: BorderSide(
-          color: selected ? LostlyColors.graphite : const Color(0xFFD8DDE0),
+          color: selected && context.isDark
+              ? LostlyColors.signalSoft
+              : context.panelOutline,
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
@@ -771,7 +798,7 @@ class _ReportCard extends StatelessWidget {
     return Container(
       padding: EdgeInsets.all(compact ? 12 : 14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.panelColor,
         borderRadius: BorderRadius.circular(22),
         boxShadow: const [
           BoxShadow(
@@ -791,7 +818,7 @@ class _ReportCard extends StatelessWidget {
               top: compact ? 7 : 10,
               right: compact ? 10 : 12,
             ),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: LostlyColors.canvas,
               shape: BoxShape.circle,
             ),
@@ -827,10 +854,7 @@ class _ReportCard extends StatelessWidget {
                     ),
                     Text(
                       _timeAgo(report.createdAt),
-                      style: const TextStyle(
-                        color: LostlyColors.mutedText,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: context.panelMuted, fontSize: 12),
                     ),
                   ],
                 ),
@@ -872,8 +896,8 @@ class _ReportCard extends StatelessWidget {
                         report.location ?? report.category,
                         maxLines: compact ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: LostlyColors.mutedText,
+                        style: TextStyle(
+                          color: context.panelMuted,
                           height: 1.3,
                         ),
                       ),
@@ -884,10 +908,7 @@ class _ReportCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     report.group!,
-                    style: const TextStyle(
-                      color: LostlyColors.mutedText,
-                      fontSize: 12,
-                    ),
+                    style: TextStyle(color: context.panelMuted, fontSize: 12),
                   ),
                 ],
               ],
@@ -924,20 +945,17 @@ class _ItemPlaceholder extends StatelessWidget {
             : const Color(0xFFDCE4E9),
         borderRadius: BorderRadius.circular(15),
       ),
-      child: report.photoUrl == null
-          ? Icon(icon, size: size * 0.45, color: const Color(0xFF536678))
-          : ClipRRect(
-              borderRadius: BorderRadius.circular(15),
-              child: Image.network(
-                report.photoUrl!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Icon(
-                  icon,
-                  size: size * 0.45,
-                  color: const Color(0xFF536678),
-                ),
-              ),
-            ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(15),
+        child: ReportPhoto(
+          url: report.photoUrl,
+          placeholder: Icon(
+            icon,
+            size: size * 0.45,
+            color: const Color(0xFF536678),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -1012,8 +1030,8 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.9,
         ),
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          color: context.panelColor,
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: Column(
@@ -1043,7 +1061,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                   TextButton(
                     onPressed: () =>
                         _change((_) => const SearchFilters(radiusKm: 50)),
-                    child: const Text('Očisti sve'),
+                    child: const LocalizedText('Očisti sve', 'Clear all'),
                   ),
                 ],
               ),
@@ -1056,9 +1074,18 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                   const SizedBox(height: 10),
                   SegmentedButton<String?>(
                     segments: const [
-                      ButtonSegment(value: null, label: Text('Sve')),
-                      ButtonSegment(value: 'LOST', label: Text('Izgubljeno')),
-                      ButtonSegment(value: 'FOUND', label: Text('Pronađeno')),
+                      ButtonSegment(
+                        value: null,
+                        label: LocalizedText('Sve', 'All'),
+                      ),
+                      ButtonSegment(
+                        value: 'LOST',
+                        label: LocalizedText('Izgubljeno', 'Lost'),
+                      ),
+                      ButtonSegment(
+                        value: 'FOUND',
+                        label: LocalizedText('Pronađeno', 'Found'),
+                      ),
                     ],
                     selected: {_filters.status},
                     onSelectionChanged: (selected) {
@@ -1178,11 +1205,50 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  const Row(
+                  Row(
                     children: [
-                      Icon(Icons.location_on_outlined, size: 20),
-                      SizedBox(width: 8),
-                      Text('Centar, Sarajevo'),
+                      const Icon(Icons.location_on_outlined, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          widget.api.searchLocation == null
+                              ? context.tr(
+                                  'Centar, Sarajevo',
+                                  'Central Sarajevo',
+                                )
+                              : context.tr('Moja lokacija', 'My location'),
+                        ),
+                      ),
+                      if (widget.api.preferences.value.locationMode ==
+                          'while_using')
+                        TextButton(
+                          onPressed: () async {
+                            final point = await widget.api.locate(
+                              requestPermission: true,
+                            );
+                            if (!context.mounted) return;
+                            if (point == null) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    context.tr(
+                                      'Lokacija nije dostupna.',
+                                      'Location unavailable.',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            } else {
+                              _refreshCount();
+                            }
+                          },
+                          child: Text(
+                            context.tr(
+                              'Koristi moju lokaciju',
+                              'Use my location',
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                   Slider(
@@ -1197,7 +1263,10 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                   ),
                   const Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [Text('500 m'), Text('Cijeli grad')],
+                    children: [
+                      Text('500 m'),
+                      LocalizedText('Cijeli grad', 'Entire city'),
+                    ],
                   ),
                 ],
               ),
@@ -1261,11 +1330,14 @@ class _LoadError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Podaci se trenutno ne mogu učitati.'),
+          const LocalizedText(
+            'Podaci se trenutno ne mogu učitati.',
+            'Could not load the data.',
+          ),
           const SizedBox(height: 8),
           OutlinedButton(
             onPressed: onRetry,
-            child: const Text('Pokušaj ponovo'),
+            child: const LocalizedText('Pokušaj ponovo', 'Try again'),
           ),
         ],
       ),

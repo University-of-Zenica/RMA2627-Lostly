@@ -1,3 +1,5 @@
+import '../app/language.dart';
+
 import 'package:flutter/material.dart';
 
 import '../components/profile_surface.dart';
@@ -91,7 +93,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Zatvori'),
+            child: const LocalizedText('Zatvori', 'Close'),
           ),
         ],
       ),
@@ -108,17 +110,19 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       final unread = items.where(_isUnread).toList();
       final today = DateUtils.dateOnly(DateTime.now());
       final sections = {
-        'Danas': items.where(
+        context.tr('Danas', 'Today'): items.where(
           (item) => DateUtils.isSameDay(item.createdAt.toLocal(), today),
         ),
-        'Ranije': items.where(
+        context.tr('Ranije', 'Earlier'): items.where(
           (item) => !DateUtils.isSameDay(item.createdAt.toLocal(), today),
         ),
       };
       return Scaffold(
-        backgroundColor: profileCanvas,
+        backgroundColor: context.pageCanvas,
         appBar: profileAppBar(
-          widget.messagesOnly ? 'Poruke' : 'Obavijesti',
+          widget.messagesOnly
+              ? context.tr('Poruke', 'Messages')
+              : context.tr('Obavijesti', 'Notifications'),
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: 12),
@@ -126,8 +130,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 onPressed: _saving || unread.isEmpty
                     ? null
                     : () => _markRead(unread),
-                child: const Text(
+                child: const LocalizedText(
                   'Označi sve',
+                  'Mark all read',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -144,22 +149,28 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 Center(
                   child: TextButton(
                     onPressed: _refresh,
-                    child: const Text(
+                    child: const LocalizedText(
                       'Obavijesti nisu učitane. Pokušaj ponovo.',
+                      'Could not load notifications. Try again.',
                     ),
                   ),
                 )
               else if (!snapshot.hasData)
                 const Center(child: CircularProgressIndicator())
               else if (items.isEmpty)
-                const Center(child: Text('Nemate obavijesti.'))
+                const Center(
+                  child: LocalizedText(
+                    'Nemate obavijesti.',
+                    'You have no notifications.',
+                  ),
+                )
               else
                 for (final section in sections.entries)
                   if (section.value.isNotEmpty) ...[
                     Text(
                       section.key,
-                      style: const TextStyle(
-                        color: profileMuted,
+                      style: TextStyle(
+                        color: context.panelMuted,
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
                       ),
@@ -179,7 +190,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                             _NotificationRow(
                               item: item,
                               unread: _isUnread(item),
-                              today: section.key == 'Danas',
+                              today:
+                                  section.key == context.tr('Danas', 'Today'),
                               onTap: _saving
                                   ? null
                                   : () => _openNotification(item),
@@ -230,19 +242,57 @@ class _NotificationRow extends StatelessWidget {
         const Color(0xFFFBE1D9),
         const Color(0xFFA82A13),
       ),
+      'nearby' => (
+        Icons.near_me_outlined,
+        profileMint,
+        const Color(0xFF085B47),
+      ),
       _ => (Icons.schedule, profileDivider, LostlyColors.graphite),
     };
     final date = item.createdAt.toLocal();
     final minutes = DateTime.now().difference(date).inMinutes;
     final time = !today
-        ? '${date.day}. ${date.month}.'
+        ? context.tr(
+            '${date.day}. ${date.month}.',
+            MaterialLocalizations.of(context).formatShortDate(date),
+          )
         : minutes < 1
-        ? 'Upravo sada'
+        ? context.tr('Upravo sada', 'Just now')
         : minutes < 60
-        ? 'prije $minutes min'
-        : 'prije ${minutes ~/ 60} h';
+        ? context.tr('prije $minutes min', '$minutes min ago')
+        : context.tr('prije ${minutes ~/ 60} h', '${minutes ~/ 60} hr ago');
+    final title = switch (item.kind) {
+      'match' => context.tr(
+        item.title,
+        item.title.replaceFirst('Novo poklapanje', 'New match'),
+      ),
+      'accepted' => context.tr(item.title, 'Request accepted.'),
+      'rejected' => context.tr(item.title, 'Request declined.'),
+      'nearby' => context.tr(item.title, 'New items nearby.'),
+      'reminder' => context.tr(item.title, 'Report open for 30 days.'),
+      _ => item.title,
+    };
+    final body = context.tr(item.body, switch (item.kind) {
+      'message' => item.body.replaceFirst(
+        'vam je poslao poruku:',
+        'sent you a message:',
+      ),
+      'match' => item.body.replaceFirst('za vašu prijavu', 'for your report'),
+      'accepted' => 'Arrange to pick up the item.',
+      'rejected' => 'You can send a new request with more details.',
+      'nearby' => item.body.replaceFirst(
+        'novih prijava u vašem području',
+        'new reports in your area',
+      ),
+      'reminder' => 'Is your report still active?',
+      _ => item.body,
+    });
     return Material(
-      color: unread ? const Color(0xFFFFFBEB) : Colors.white,
+      color: unread
+          ? context.isDark
+                ? Theme.of(context).colorScheme.secondaryContainer
+                : const Color(0xFFFFFBEB)
+          : context.panelColor,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -279,29 +329,28 @@ class _NotificationRow extends StatelessWidget {
                     Text.rich(
                       TextSpan(
                         style: TextStyle(
-                          color: unread ? LostlyColors.graphite : profileMuted,
+                          color: unread
+                              ? context.panelText
+                              : context.panelMuted,
                           fontSize: 14,
                           height: 1.43,
                         ),
                         children: [
                           TextSpan(
-                            text: item.title,
-                            style: const TextStyle(
-                              color: LostlyColors.graphite,
+                            text: title,
+                            style: TextStyle(
+                              color: context.panelText,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          TextSpan(text: ' ${item.body}'),
+                          TextSpan(text: ' $body'),
                         ],
                       ),
                     ),
                     const SizedBox(height: 5),
                     Text(
                       time,
-                      style: const TextStyle(
-                        color: LostlyColors.mutedText,
-                        fontSize: 13,
-                      ),
+                      style: TextStyle(color: context.panelMuted, fontSize: 13),
                     ),
                   ],
                 ),

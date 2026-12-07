@@ -1,7 +1,10 @@
+import '../components/profile_surface.dart';
+
+import '../app/language.dart';
+
 import 'package:flutter/material.dart';
 
 import '../services/lostly_api_service.dart';
-import '../theme/colors.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key, required this.apiService});
@@ -60,11 +63,12 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: LostlyColors.canvas,
+    backgroundColor: context.pageCanvas,
     appBar: AppBar(
       leading: const BackButton(),
-      title: const Text(
+      title: const LocalizedText(
         'Promijeni lozinku',
+        'Change password',
         style: TextStyle(fontWeight: FontWeight.w700),
       ),
     ),
@@ -99,7 +103,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                   height: 22,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Text('Sačuvaj lozinku'),
+              : const LocalizedText('Sačuvaj lozinku', 'Save password'),
         ),
       ],
     ),

@@ -15,6 +15,8 @@ class ItemReport {
     this.matchCount = 0,
     this.requestStatus,
     this.privateDetail,
+    this.occurredOn,
+    this.occurredTime,
   });
 
   final String id;
@@ -32,6 +34,8 @@ class ItemReport {
   final int matchCount;
   final String? requestStatus;
   final String? privateDetail;
+  final String? occurredOn;
+  final String? occurredTime;
 
   String get code {
     final compact = id.replaceAll('-', '');
@@ -69,6 +73,8 @@ class ItemReport {
     privateDetail: privateDetail == ''
         ? null
         : privateDetail ?? this.privateDetail,
+    occurredOn: occurredOn,
+    occurredTime: occurredTime,
   );
 
   factory ItemReport.fromJson(Map<String, dynamic> json) => ItemReport(
@@ -87,5 +93,7 @@ class ItemReport {
     matchCount: json['matchCount'] as int? ?? 0,
     requestStatus: json['requestStatus'] as String?,
     privateDetail: json['privateDetail'] as String?,
+    occurredOn: json['occurredOn'] as String?,
+    occurredTime: json['occurredTime'] as String?,
   );
 }

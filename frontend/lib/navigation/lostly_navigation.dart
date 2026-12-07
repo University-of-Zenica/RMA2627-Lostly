@@ -1,3 +1,6 @@
+import '../app/language.dart';
+import '../components/profile_surface.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -43,15 +46,25 @@ class _LostlyNavigationState extends State<LostlyNavigation> {
 
   Future<void> _check() async {
     // Provjerava samo ekran koji je trenutno vidljiv.
-    if (mounted && _unread != null && ModalRoute.isCurrentOf(context) == false) {
+    if (mounted &&
+        _unread != null &&
+        ModalRoute.isCurrentOf(context) == false) {
       return;
     }
     try {
       final unread = await widget.apiService.getUnreadCount();
       if (!mounted) return;
-      if (_unread != null && unread > _unread!) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Imate novu poruku.')));
+      if (_unread != null &&
+          unread > _unread! &&
+          widget.apiService.preferences.value.notifyMessages) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: LocalizedText(
+              'Imate novu poruku.',
+              'You have a new message.',
+            ),
+          ),
+        );
       }
       setState(() => _unread = unread);
     } on LostlyApiException {
@@ -59,47 +72,126 @@ class _LostlyNavigationState extends State<LostlyNavigation> {
     }
   }
 
-  Widget _chatIcon(IconData icon) => Badge(
+  Widget _chatIcon(IconData icon) => Badge.count(
     isLabelVisible: (_unread ?? widget.unreadMessages) > 0,
-    label: Text('${_unread ?? widget.unreadMessages}'),
+    count: _unread ?? widget.unreadMessages,
+    maxCount: 99,
     backgroundColor: LostlyColors.lost,
     child: Icon(icon),
   );
 
   @override
-  Widget build(BuildContext context) => NavigationBar(
-    selectedIndex: widget.selectedIndex,
-    height: 72,
-    backgroundColor: Colors.white,
-    indicatorColor: LostlyColors.signalSoft,
-    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-    onDestinationSelected: widget.onDestinationSelected,
-    destinations: [
-      const NavigationDestination(
-        icon: Icon(Icons.home_outlined),
-        selectedIcon: Icon(Icons.home),
-        label: 'Početna',
+  Widget build(BuildContext context) {
+    final destinations = [
+      (context.tr('Početna', 'Home'), Icons.home_outlined, Icons.home),
+      (context.tr('Mapa', 'Map'), Icons.map_outlined, Icons.map),
+      (
+        context.tr('Zajednice', 'Communities'),
+        Icons.groups_outlined,
+        Icons.groups,
       ),
-      const NavigationDestination(
-        icon: Icon(Icons.map_outlined),
-        selectedIcon: Icon(Icons.map),
-        label: 'Mapa',
+      (
+        context.tr('Poruke', 'Messages'),
+        Icons.chat_bubble_outline,
+        Icons.chat_bubble,
       ),
-      const NavigationDestination(
-        icon: Icon(Icons.groups_outlined),
-        selectedIcon: Icon(Icons.groups),
-        label: 'Zajednice',
+      (context.tr('Profil', 'Profile'), Icons.person_outline, Icons.person),
+    ];
+    return Material(
+      color: context.panelColor,
+      elevation: 3,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 72,
+          child: Row(
+            children: [
+              for (final (index, (label, icon, selectedIcon))
+                  in destinations.indexed)
+                Expanded(
+                  child: _destination(
+                    context,
+                    index,
+                    label,
+                    icon,
+                    selectedIcon,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
-      NavigationDestination(
-        icon: _chatIcon(Icons.chat_bubble_outline),
-        selectedIcon: _chatIcon(Icons.chat_bubble),
-        label: 'Poruke',
+    );
+  }
+
+  Widget _destination(
+    BuildContext context,
+    int index,
+    String label,
+    IconData icon,
+    IconData selectedIcon,
+  ) {
+    final selected = index == widget.selectedIndex;
+    final glyph = selected ? selectedIcon : icon;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: () => widget.onDestinationSelected(index),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  constraints: const BoxConstraints(maxWidth: 64),
+                  width: double.infinity,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: selected
+                        ? LostlyColors.signalSoft
+                        : Colors.transparent,
+                  ),
+                  child: IconTheme(
+                    data: IconThemeData(
+                      color: selected
+                          ? LostlyColors.graphite
+                          : context.panelMuted,
+                    ),
+                    child: index == 3 ? _chatIcon(glyph) : Icon(glyph),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 20,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        color: selected
+                            ? context.panelText
+                            : context.panelMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      const NavigationDestination(
-        icon: Icon(Icons.person_outline, color: LostlyColors.graphite),
-        selectedIcon: Icon(Icons.person, color: LostlyColors.graphite),
-        label: 'Profil',
-      ),
-    ],
-  );
+    );
+  }
 }

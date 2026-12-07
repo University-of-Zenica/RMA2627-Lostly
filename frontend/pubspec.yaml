@@ -37,6 +37,12 @@ dependencies:
   http: ^1.6.0
   flutter_secure_storage: ^11.2.0
   image_picker: ^1.2.4
+  geolocator: ^14.2.0
+  flutter_map: ^8.4.0
+  latlong2: ^0.10.1
+  flutter_localizations:
+    sdk: flutter
+  uuid: ^4.6.0
 
 dev_dependencies:
   flutter_test:

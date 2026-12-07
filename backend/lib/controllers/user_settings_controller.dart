@@ -9,6 +9,26 @@ class UserSettingsController {
 
   final UserSettingsRepository _repository;
 
+  Future<Response> updateNearbyLocation(Request request) async {
+    final body = await requestBody(request);
+    final latitude = body?['latitude'];
+    final longitude = body?['longitude'];
+    if (latitude is! num ||
+        !latitude.isFinite ||
+        latitude.abs() > 90 ||
+        longitude is! num ||
+        !longitude.isFinite ||
+        longitude.abs() > 180) {
+      return jsonResponse(422, {'message': 'Lokacija nije ispravna.'});
+    }
+    await _repository.updateNearbyLocation(
+      request.context['userId']! as String,
+      latitude.toDouble(),
+      longitude.toDouble(),
+    );
+    return jsonResponse(200, {});
+  }
+
   Future<Response> get(Request request) async {
     final userId = request.context['userId']! as String;
     final settings = await _repository.get(userId);
