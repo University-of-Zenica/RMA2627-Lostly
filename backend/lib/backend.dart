@@ -22,6 +22,7 @@ import 'repositories/user_settings_repository.dart';
 import 'routes/api_routes.dart';
 import 'services/auth_service.dart';
 import 'services/jwt_service.dart';
+import 'services/media_storage.dart';
 
 Handler createApiHandler(
   Connection database, {
@@ -32,7 +33,9 @@ Handler createApiHandler(
     AuthService(AuthRepository(database), jwtService),
   ),
   catalogController: CatalogController(CatalogRepository(database)),
-  reportController: ReportController(ReportRepository(database)),
+  reportController: ReportController(
+    ReportRepository(database, MediaStorage.fromEnvironment()),
+  ),
   matchController: MatchController(MatchRepository(database)),
   notificationController: NotificationController(
     NotificationRepository(database),

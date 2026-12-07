@@ -2,6 +2,7 @@ import 'package:shelf/shelf.dart';
 
 import '../repositories/report_repository.dart';
 import '../models/report_submission.dart';
+import '../services/media_storage.dart';
 import 'controller_helpers.dart';
 
 class ReportController {
@@ -28,7 +29,15 @@ class ReportController {
       });
     }
     final userId = request.context['userId']! as String;
-    final report = await _repository.publish(userId, submission);
+    final Map<String, Object?>? report;
+    try {
+      report = await _repository.publish(userId, submission);
+    } on MediaStorageException {
+      return jsonResponse(503, {
+        'message':
+            'Pohrana fotografija trenutno nije dostupna. Pokušajte ponovo.',
+      });
+    }
     if (report == null) {
       return jsonResponse(422, {
         'message': 'Kategorija ili odredište objave više nije dostupno.',

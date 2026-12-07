@@ -14,6 +14,15 @@ The backend is a Shelf REST API. Its code is organized by responsibility under
 Run the API from `backend/` with `dart run bin/server.dart`. Apply database
 migrations and seed data with `dart run bin/setup_database.dart`.
 
+Lost and found report photos use a private Supabase Storage bucket. Set
+`SUPABASE_URL`, `SUPABASE_MEDIA_BUCKET`, and `SUPABASE_SECRET_KEY` in the backend
+environment. The bucket must accept PNG uploads. PostgreSQL stores each object
+path and the API signs photo URLs when it returns authorized reports.
+
+Run `dart run bin/migrate_item_photos.dart` from `backend/` to copy existing
+inline item photos to the configured bucket. The command can be rerun after an
+interruption. Existing inline photos remain readable until they are migrated.
+
 Set `JWT_SECRET` in the backend environment (at least 32 bytes) before starting
 the API. Authentication returns a 24-hour HS256 bearer token. Profile and
 user-owned report endpoints require that token.

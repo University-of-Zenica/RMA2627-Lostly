@@ -1,0 +1,115 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+
+import '../config/database_connection.dart';
+
+class MediaStorageException implements Exception {
+  const MediaStorageException(this.operation, [this.status]);
+
+  final String operation;
+  final int? status;
+
+  @override
+  String toString() => 'Supabase Storage $operation failed (status: $status)';
+}
+
+class MediaStorage {
+  MediaStorage(this.projectUrl, this.bucket, this._key);
+
+  factory MediaStorage.fromEnvironment() => MediaStorage(
+    environmentValue('SUPABASE_URL', '').trim(),
+    environmentValue('SUPABASE_MEDIA_BUCKET', '').trim(),
+    environmentValue('SUPABASE_SECRET_KEY', '').trim(),
+  );
+
+  final String projectUrl;
+  final String bucket;
+  final String _key;
+
+  Uri _uri(List<String> segments) {
+    final project = Uri.tryParse(projectUrl);
+    if (project == null ||
+        project.scheme != 'https' ||
+        project.host.isEmpty ||
+        bucket.isEmpty ||
+        _key.isEmpty) {
+      throw const MediaStorageException('configuration');
+    }
+    return project.replace(
+      pathSegments: ['storage', 'v1', 'object', ...segments],
+    );
+  }
+
+  Future<void> upload(
+    String path,
+    Uint8List bytes, {
+    required String contentType,
+    bool upsert = false,
+  }) async {
+    await _send(
+      'POST',
+      [bucket, ...path.split('/')],
+      body: bytes,
+      contentType: contentType,
+      upsert: upsert,
+    );
+  }
+
+  Future<void> remove(List<String> paths) async {
+    if (paths.isEmpty) return;
+    await _send('DELETE', [bucket], body: jsonEncode({'prefixes': paths}));
+  }
+
+  Future<Map<String, String>> signedUrls(Iterable<String> paths) async {
+    final unique = paths.toSet();
+    if (unique.isEmpty) return {};
+    final response = await _send('POST', [
+      'sign',
+      bucket,
+    ], body: jsonEncode({'paths': unique.toList(), 'expiresIn': 3600}));
+    final entries = jsonDecode(response.body) as List;
+    return {
+      for (final entry in entries)
+        if (entry['path'] is String && entry['signedURL'] is String)
+          entry['path'] as String: _uri([])
+              .resolve('/storage/v1${entry['signedURL']}')
+              .toString(),
+    };
+  }
+
+  Future<http.Response> _send(
+    String method,
+    List<String> segments, {
+    required Object body,
+    String contentType = 'application/json',
+    bool upsert = false,
+  }) async {
+    try {
+      final request = http.Request(method, _uri(segments))
+        ..headers.addAll({
+          'apikey': _key,
+          'content-type': contentType,
+          if (upsert) 'x-upsert': 'true',
+        });
+      if (body is String) {
+        request.body = body;
+      } else {
+        request.bodyBytes = body as Uint8List;
+      }
+      final response = await (() async {
+        return http.Response.fromStream(await request.send());
+      })().timeout(const Duration(seconds: 15));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw MediaStorageException(method, response.statusCode);
+      }
+      return response;
+    } on http.ClientException {
+      throw MediaStorageException(method);
+    } on TimeoutException {
+      throw MediaStorageException(method);
+    }
+  }
+}

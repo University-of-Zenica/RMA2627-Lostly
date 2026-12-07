@@ -1,13 +1,35 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:postgres/postgres.dart';
 
 import '../models/report_submission.dart';
+import '../services/media_storage.dart';
 
 class ReportRepository {
-  ReportRepository(this._database);
+  ReportRepository(this._database, this._storage);
 
   final Connection _database;
+  final MediaStorage _storage;
+
+  Future<void> _resolvePhotos(List<Map<String, Object?>> reports) async {
+    final paths = reports
+        .map((report) => report['photoUrl'])
+        .whereType<String>()
+        .where((value) => value.startsWith('items/'));
+    Map<String, String> urls;
+    try {
+      urls = await _storage.signedUrls(paths);
+    } on MediaStorageException {
+      urls = {};
+    }
+    for (final report in reports) {
+      final value = report['photoUrl'];
+      if (value is String && value.startsWith('items/')) {
+        report['photoUrl'] = urls[value];
+      }
+    }
+  }
 
   Future<List<Map<String, Object?>>> publicationOptions(String userId) async {
     final rows = await _database.execute(
@@ -38,11 +60,13 @@ class ReportRepository {
     String userId,
     ReportSubmission submission,
   ) async {
-    final inserted = await _database.runTx((tx) async {
-      // Serialize publication so concurrent opposite reports can see one another.
-      await tx.execute('SELECT pg_advisory_xact_lock(57201920)');
-      final result = await tx.execute(
-        '''WITH input AS (SELECT \$2::jsonb AS d)
+    final id = submission.data['id'] as String;
+    final uploaded = <String>[];
+    final bool inserted;
+    try {
+      inserted = await _database.runTx((tx) async {
+        final result = await tx.execute(
+          '''WITH input AS (SELECT \$2::jsonb AS d)
         INSERT INTO item_reports (
           report_id, user_id, category_id, title, description, type,
           private_detail, location_name, location_lat, location_lng, location_radius_m,
@@ -64,19 +88,35 @@ class ReportRepository {
             ))))
           AND EXISTS (SELECT 1 FROM users WHERE user_id = \$1 AND is_active)
         ON CONFLICT (report_id) DO NOTHING RETURNING report_id''',
-        parameters: [userId, jsonEncode(submission.data)],
-      );
-      if (result.isEmpty) return false;
-      final reportId = submission.data['id'];
-      for (final (index, photo)
-          in (submission.data['photos'] as List).indexed) {
-        await tx.execute(
-          'INSERT INTO item_photos (report_id, photo_url, position) VALUES (\$1, \$2, \$3)',
-          parameters: [reportId, 'data:image/png;base64,$photo', index],
+          parameters: [
+            userId,
+            jsonEncode(Map.of(submission.data)..remove('photos')),
+          ],
         );
-      }
-      await tx.execute(
-        '''INSERT INTO matches (lost_report_id, found_report_id, similarity_score)
+        if (result.isEmpty) return false;
+        final random = Random.secure();
+        for (final (index, photo)
+            in (submission.data['photos'] as List).indexed) {
+          final suffix = List.generate(
+            16,
+            (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+          ).join();
+          final path = 'items/$id/$suffix.png';
+          uploaded.add(path);
+          await _storage.upload(
+            path,
+            base64Decode(photo as String),
+            contentType: 'image/png',
+          );
+          await tx.execute(
+            'INSERT INTO item_photos (report_id, photo_url, position) VALUES (\$1, \$2, \$3)',
+            parameters: [id, path, index],
+          );
+        }
+        // Serialize matching so concurrent opposite reports see one another.
+        await tx.execute('SELECT pg_advisory_xact_lock(57201920)');
+        await tx.execute(
+          '''INSERT INTO matches (lost_report_id, found_report_id, similarity_score)
         SELECT CASE WHEN r.type = 'LOST' THEN r.report_id ELSE other.report_id END,
           CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE other.report_id END,
           CASE WHEN LOWER(other.title) = LOWER(r.title) THEN .90
@@ -93,11 +133,24 @@ class ReportRepository {
           AND ABS(other.location_lng - r.location_lng) <= .065
         ORDER BY 3 DESC, other.created_at DESC LIMIT 20
         ON CONFLICT (lost_report_id, found_report_id) DO NOTHING''',
-        parameters: [reportId],
-      );
-      return true;
-    });
-    final id = submission.data['id'];
+          parameters: [id],
+        );
+        return true;
+      });
+    } catch (_) {
+      if (uploaded.isNotEmpty) {
+        try {
+          final saved = await _database.execute(
+            'SELECT 1 FROM item_photos WHERE photo_url = \$1',
+            parameters: [uploaded.first],
+          );
+          if (saved.isEmpty) await _storage.remove(uploaded);
+        } catch (_) {
+          // Keep objects if we cannot confirm whether the transaction committed.
+        }
+      }
+      rethrow;
+    }
     // A retry with the same report ID returns the existing publication.
     if (!inserted) {
       final existing = await _database.execute(
@@ -106,7 +159,7 @@ class ReportRepository {
       );
       if (existing.isEmpty) return null;
     }
-    return (await userReports(userId, reportId: id as String)).firstOrNull;
+    return (await userReports(userId, reportId: id)).firstOrNull;
   }
 
   Future<List<Map<String, Object?>>> searchReports({
@@ -164,7 +217,7 @@ class ReportRepository {
       ],
     );
 
-    return result.map((row) {
+    final reports = result.map<Map<String, Object?>>((row) {
       final createdAt = row[4]! as DateTime;
       return {
         'id': row[0].toString(),
@@ -179,6 +232,8 @@ class ReportRepository {
         'photoUrl': row[9],
       };
     }).toList();
+    await _resolvePhotos(reports);
+    return reports;
   }
 
   Future<List<Map<String, Object?>>> userReports(
@@ -204,7 +259,7 @@ class ReportRepository {
       'WHERE r.user_id = \$1 AND (\$2::uuid IS NULL OR r.report_id = \$2) ORDER BY r.created_at DESC',
       parameters: [userId, reportId],
     );
-    return result.map((row) {
+    final reports = result.map<Map<String, Object?>>((row) {
       final createdAt = row[4]! as DateTime;
       return {
         'id': row[0].toString(),
@@ -226,6 +281,8 @@ class ReportRepository {
         'occurredTime': row[16],
       };
     }).toList();
+    await _resolvePhotos(reports);
+    return reports;
   }
 
   Future<List<Map<String, Object?>>> reportMatches({
