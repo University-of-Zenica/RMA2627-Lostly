@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart';
 
 abstract final class LostlyColors {
+  static const itemPalette = [
+    ('black', 'Crna', 'Black', Color(0xFF17191B)),
+    ('brown', 'Smeđa', 'Brown', Color(0xFF754B2D)),
+    ('white', 'Bijela', 'White', Colors.white),
+    ('grey', 'Siva', 'Grey', Color(0xFF8E949B)),
+    ('red', 'Crvena', 'Red', Color(0xFFC33627)),
+    ('blue', 'Plava', 'Blue', Color(0xFF2554BA)),
+    ('green', 'Zelena', 'Green', Color(0xFF268355)),
+    ('yellow', 'Žuta', 'Yellow', Color(0xFFEAB830)),
+    ('orange', 'Narandžasta', 'Orange', Color(0xFFF18427)),
+    ('purple', 'Ljubičasta', 'Purple', Color(0xFF8048B6)),
+    ('pink', 'Ružičasta', 'Pink', Color(0xFFDA6898)),
+  ];
   static const graphite = Color(0xFF17191B);
   static const signal = Color(0xFFFFC82C);
   static const signalSoft = Color(0xFFFFE7A0);

@@ -1,3 +1,5 @@
+import 'item_details_screen.dart';
+import 'home_screen.dart';
 import '../app/language.dart';
 
 import 'package:flutter/material.dart';
@@ -201,7 +203,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             [
                               ?_user.city,
                               if (_user.createdAt case final date?)
-                                'članstvo od ${date.year}.',
+                                context.tr(
+                                  'članstvo od ${date.year}.',
+                                  'member since ${date.year}',
+                                ),
                             ].join(', '),
                             style: TextStyle(
                               color: context.panelMuted,
@@ -237,16 +242,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   children: [
                     _StatPill(
                       icon: Icons.volunteer_activism_outlined,
-                      label: _returnedLabel(data.summary.returned),
+                      label: context.tr(
+                        _returnedLabel(data.summary.returned),
+                        '${data.summary.returned} returned',
+                      ),
                       color: const Color(0xFFD8EEE7),
                       foreground: LostlyColors.found,
                     ),
                     _StatPill(
-                      label: _activeLabel(
-                        data.reports.where((report) => !report.isClosed).length,
+                      label: context.tr(
+                        _activeLabel(
+                          data.reports
+                              .where((report) => !report.isClosed)
+                              .length,
+                        ),
+                        '${data.reports.where((report) => !report.isClosed).length} active',
                       ),
                       color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                      foreground: const Color(0xFF555B61),
+                      foreground: context.panelMuted,
                     ),
                   ],
                 ),
@@ -257,10 +270,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       flex: 5,
                       child: _SummaryCard(
                         icon: Icons.groups,
-                        label: 'Zajednice',
+                        label: context.tr('Zajednice', 'Communities'),
                         value: data.summary.communities,
                         onTap: () => _showProfileList(
-                          'Zajednice',
+                          context.tr('Zajednice', 'Communities'),
                           data.summary.communityNames,
                         ),
                       ),
@@ -270,10 +283,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       flex: 7,
                       child: _SummaryCard(
                         icon: Icons.shield_outlined,
-                        label: 'Sigurnosne prijave',
+                        label: context.tr(
+                          'Sigurnosne prijave',
+                          'Safety reports',
+                        ),
                         value: data.summary.incidents,
                         onTap: () => _showProfileList(
-                          'Sigurnosne prijave',
+                          context.tr('Sigurnosne prijave', 'Safety reports'),
                           data.summary.incidentTitles,
                         ),
                       ),
@@ -291,13 +307,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       _ReportTab(
                         label:
-                            'Aktivne ${data.reports.where((report) => !report.isClosed).length}',
+                            '${context.tr('Aktivne', 'Active')} ${data.reports.where((report) => !report.isClosed).length}',
                         selected: !_showClosed,
                         onTap: () => setState(() => _showClosed = false),
                       ),
                       _ReportTab(
                         label:
-                            'Zatvorene ${data.reports.where((report) => report.isClosed).length}',
+                            '${context.tr('Zatvorene', 'Closed')} ${data.reports.where((report) => report.isClosed).length}',
                         selected: _showClosed,
                         onTap: () => setState(() => _showClosed = true),
                       ),
@@ -311,8 +327,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Center(
                       child: Text(
                         _showClosed
-                            ? 'Još nemate zatvorenih prijava.'
-                            : 'Nemate aktivnih prijava.',
+                            ? context.tr(
+                                'Još nemate zatvorenih prijava.',
+                                'No closed reports yet.',
+                              )
+                            : context.tr(
+                                'Nemate aktivnih prijava.',
+                                'No active reports.',
+                              ),
                         style: TextStyle(color: context.panelMuted),
                       ),
                     ),
@@ -345,17 +367,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
             );
           } else if (index == 2) {
             _showProfileList(
-              'Zajednice',
+              context.tr('Zajednice', 'Communities'),
               snapshot.data?.summary.communityNames ?? const [],
             );
           } else if (index == 3) {
             _openChats();
           } else if (index == 1) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: LocalizedText(
-                  'Mapa uskoro stiže.',
-                  'The map is coming soon.',
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => SearchResultsScreen(
+                  api: widget.apiService,
+                  user: _user,
+                  query: '',
+                  filters: const SearchFilters(radiusKm: null),
+                  showMap: true,
                 ),
               ),
             );
@@ -532,12 +558,12 @@ class _ProfileReportCard extends StatelessWidget {
                           children: [
                             _StatusTag(
                               label: report.isFound
-                                  ? 'PRONAĐENO'
-                                  : 'IZGUBLJENO',
+                                  ? context.tr('PRONAĐENO', 'FOUND')
+                                  : context.tr('IZGUBLJENO', 'LOST'),
                               color: color,
                             ),
                             Text(
-                              _dateLabel(report.createdAt),
+                              _dateLabel(context, report.createdAt),
                               style: TextStyle(color: context.panelMuted),
                             ),
                           ],
@@ -584,14 +610,17 @@ class _ProfileReportCard extends StatelessWidget {
                         children: [
                           if (report.isClosed)
                             _StatusTag(
-                              label: _closedLabel(report.closedReason)
-                                  .toUpperCase(),
+                              label: _closedLabel(
+                                context,
+                                report.closedReason,
+                              ).toUpperCase(),
                               color: profileMint,
                               foreground: LostlyColors.found,
                             )
                           else if (report.matchCount == 0)
-                            const Text(
+                            const LocalizedText(
                               'Bez poklapanja',
+                              'No matches',
                               style: TextStyle(
                                 color: LostlyColors.mutedText,
                                 fontSize: 12,
@@ -606,7 +635,7 @@ class _ProfileReportCard extends StatelessWidget {
                             ),
                             if (report.requestStatus case final status?)
                               _StatusTag(
-                                label: _requestLabel(status),
+                                label: _requestLabel(context, status),
                                 color: const Color(0xFFFFE49B),
                                 foreground: const Color(0xFF594300),
                               ),
@@ -777,9 +806,11 @@ class _MyReportScreenState extends State<MyReportScreen> {
   Widget _pickupStep() => _TimelineStep(
     icon: Icons.circle,
     title: _report.isClosed
-        ? _closedLabel(_report.closedReason)
+        ? _closedLabel(context, _report.closedReason)
         : 'Preuzimanje',
-    subtitle: _report.isClosed ? 'Prijava je zatvorena' : null,
+    subtitle: _report.isClosed
+        ? context.tr('Prijava je zatvorena', 'Report is closed')
+        : null,
     complete: _report.isClosed,
     last: true,
   );
@@ -797,7 +828,7 @@ class _MyReportScreenState extends State<MyReportScreen> {
       actions: [
         if (!_report.isClosed)
           IconButton(
-            tooltip: 'Uredi prijavu',
+            tooltip: context.tr('Uredi prijavu', 'Edit report'),
             onPressed: _isSubmitting ? null : _editReport,
             icon: const Icon(Icons.edit_outlined),
           ),
@@ -812,6 +843,22 @@ class _MyReportScreenState extends State<MyReportScreen> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               children: [
                 _ReportDetailCard(report: _report),
+                TextButton.icon(
+                  icon: const Icon(Icons.photo_library_outlined),
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ItemDetailsScreen(
+                        report: _report,
+                        api: widget.apiService,
+                        fromProfile: true,
+                      ),
+                    ),
+                  ),
+                  label: Text(
+                    context.tr('Detalji i fotografije', 'Details and photos'),
+                  ),
+                ),
                 const SizedBox(height: 24),
                 const LocalizedText(
                   'Tok',
@@ -825,7 +872,7 @@ class _MyReportScreenState extends State<MyReportScreen> {
                 const SizedBox(height: 10),
                 _TimelineStep(
                   icon: Icons.check,
-                  title: 'Objavljeno',
+                  title: context.tr('Objavljeno', 'Published'),
                   subtitle: _dateTimeLabel(context, _report.createdAt),
                   complete: true,
                 ),
@@ -835,10 +882,16 @@ class _MyReportScreenState extends State<MyReportScreen> {
                     if (snapshot.connectionState == ConnectionState.waiting) {
                       return Column(
                         children: [
-                          const _TimelineStep(
+                          _TimelineStep(
                             icon: Icons.search,
-                            title: 'Moguća poklapanja',
-                            subtitle: 'Tražimo odgovarajuće prijave',
+                            title: context.tr(
+                              'Moguća poklapanja',
+                              'Possible matches',
+                            ),
+                            subtitle: context.tr(
+                              'Tražimo odgovarajuće prijave',
+                              'Looking for matching reports',
+                            ),
                           ),
                           _pickupStep(),
                         ],
@@ -849,8 +902,14 @@ class _MyReportScreenState extends State<MyReportScreen> {
                         children: [
                           _TimelineStep(
                             icon: Icons.refresh,
-                            title: 'Poklapanja nisu dostupna',
-                            subtitle: 'Dodirnite za pokušaj ponovo',
+                            title: context.tr(
+                              'Poklapanja nisu dostupna',
+                              'Matches unavailable',
+                            ),
+                            subtitle: context.tr(
+                              'Dodirnite za pokušaj ponovo',
+                              'Tap to try again',
+                            ),
                             onTap: _retryMatches,
                           ),
                           _pickupStep(),
@@ -863,9 +922,14 @@ class _MyReportScreenState extends State<MyReportScreen> {
                         children: [
                           _TimelineStep(
                             icon: Icons.search,
-                            title: 'Nema mogućih poklapanja',
-                            subtitle:
-                                'Obavijestit ćemo vas o novim poklapanjima',
+                            title: context.tr(
+                              'Nema mogućih poklapanja',
+                              'No possible matches',
+                            ),
+                            subtitle: context.tr(
+                              'Obavijestit ćemo vas o novim poklapanjima',
+                              'We’ll notify you about new matches',
+                            ),
                             current: !_report.isClosed,
                           ),
                           _pickupStep(),
@@ -880,10 +944,16 @@ class _MyReportScreenState extends State<MyReportScreen> {
                       children: [
                         _TimelineStep(
                           icon: Icons.check,
-                          title: '${matches.length} moguća poklapanja',
+                          title: context.tr(
+                            '${matches.length} moguća poklapanja',
+                            '${matches.length} possible matches',
+                          ),
                           subtitle: [
                             if (best.score != null)
-                              'Najbolje: ${(best.score! * 100).round()}%',
+                              context.tr(
+                                'Najbolje: ${(best.score! * 100).round()}%',
+                                'Best: ${(best.score! * 100).round()}%',
+                              ),
                             if (best.location?.isNotEmpty == true)
                               best.location!,
                           ].join(', '),
@@ -894,8 +964,11 @@ class _MyReportScreenState extends State<MyReportScreen> {
                           _TimelineStep(
                             icon: Icons.check,
                             title:
-                                '${_requestLabel(requested.requestStatus!)} · ${requested.reporter}',
-                            subtitle: _pickupStatus(requested.requestStatus),
+                                '${_requestLabel(context, requested.requestStatus!)} · ${requested.reporter}',
+                            subtitle: _pickupStatus(
+                              context,
+                              requested.requestStatus,
+                            ),
                             current: !_report.isClosed,
                             complete: _report.isClosed,
                             onTap: () => _showMatches([requested]),
@@ -999,13 +1072,17 @@ class _ReportDetailCard extends StatelessWidget {
                       runSpacing: 4,
                       children: [
                         _StatusTag(
-                          label: report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
+                          label: report.isFound
+                              ? context.tr('PRONAĐENO', 'FOUND')
+                              : context.tr('IZGUBLJENO', 'LOST'),
                           color: report.isFound
                               ? LostlyColors.found
                               : LostlyColors.lost,
                         ),
                         _StatusTag(
-                          label: report.isClosed ? 'Zatvorena' : 'Otvorena',
+                          label: report.isClosed
+                              ? context.tr('Zatvorena', 'Closed')
+                              : context.tr('Otvorena', 'Open'),
                           color: report.isClosed
                               ? const Color(0xFFE2E5E7)
                               : const Color(0xFFD8EEE7),
@@ -1238,8 +1315,9 @@ class _ReportMatchesSheet extends StatelessWidget {
             child: Row(
               children: [
                 const Expanded(
-                  child: Text(
+                  child: LocalizedText(
                     'Moguća poklapanja',
+                    'Possible matches',
                     style: TextStyle(
                       fontFamily: 'Barlow Condensed',
                       fontSize: 28,
@@ -1384,7 +1462,10 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
                 _CloseReasonOption(
                   value: 'RETURNED_THROUGH_LOSTLY',
                   selected: _reason,
-                  title: 'Vraćen mi je preko Lostlyja',
+                  title: context.tr(
+                    'Vraćen mi je preko Lostlyja',
+                    'Returned through Lostly',
+                  ),
                   subtitle:
                       !widget.report.isFound && widget.returnRecipient != null
                       ? '${widget.returnRecipient} dobija oznaku za vraćeni predmet'
@@ -1394,19 +1475,23 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
                 _CloseReasonOption(
                   value: 'FOUND_MYSELF',
                   selected: _reason,
-                  title: 'Pronašao/la sam ga sam/a',
+                  title: context.tr(
+                    'Pronašao/la sam ga sam/a',
+                    'I found it myself',
+                  ),
                   onSelected: (value) => setState(() => _reason = value),
                 ),
                 _CloseReasonOption(
                   value: 'NO_LONGER_LOOKING',
                   selected: _reason,
-                  title: 'Više ga ne tražim',
+                  title: context.tr('Više ga ne tražim', 'No longer looking'),
                   onSelected: (value) => setState(() => _reason = value),
                 ),
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
-                  child: Text(
+                  child: LocalizedText(
                     'Prijava ostaje u vašoj historiji s pečatom. Drugi je više neće vidjeti u pretrazi.',
+                    'The closed report stays in your history and is removed from search.',
                     style: TextStyle(
                       color: LostlyColors.mutedText,
                       fontSize: 15,
@@ -1475,7 +1560,9 @@ class _ClosedPreview extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _StatusTag(
-                      label: report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
+                      label: report.isFound
+                          ? context.tr('PRONAĐENO', 'FOUND')
+                          : context.tr('IZGUBLJENO', 'LOST'),
                       color: report.isFound
                           ? LostlyColors.found
                           : LostlyColors.lost,
@@ -1507,9 +1594,9 @@ class _ClosedPreview extends StatelessWidget {
             ),
             child: Text(
               switch (reason) {
-                'RETURNED_THROUGH_LOSTLY' => 'VRAĆENO',
-                'FOUND_MYSELF' => 'PRONAĐENO',
-                _ => 'ZATVORENO',
+                'RETURNED_THROUGH_LOSTLY' => context.tr('VRAĆENO', 'RETURNED'),
+                'FOUND_MYSELF' => context.tr('PRONAĐENO', 'FOUND'),
+                _ => context.tr('ZATVORENO', 'CLOSED'),
               },
               style: const TextStyle(
                 color: LostlyColors.found,
@@ -1692,30 +1779,36 @@ class _EditReportSheetState extends State<_EditReportSheet> {
 
   @override
   Widget build(BuildContext context) => _BottomForm(
-    title: 'Uredi prijavu',
+    title: context.tr('Uredi prijavu', 'Edit report'),
     fields: [
       TextField(
         controller: _titleController,
         maxLength: 180,
-        decoration: const InputDecoration(labelText: 'Naziv predmeta'),
+        decoration: InputDecoration(
+          labelText: context.tr('Naziv predmeta', 'Item name'),
+        ),
       ),
       TextField(
         controller: _descriptionController,
         maxLength: 5000,
         maxLines: 3,
-        decoration: const InputDecoration(labelText: 'Opis'),
+        decoration: InputDecoration(
+          labelText: context.tr('Opis', 'Description'),
+        ),
       ),
       TextField(
         controller: _locationController,
         maxLength: 180,
-        decoration: const InputDecoration(labelText: 'Lokacija'),
+        decoration: InputDecoration(
+          labelText: context.tr('Lokacija', 'Location'),
+        ),
       ),
       TextField(
         controller: _privateDetailController,
         maxLength: 500,
         maxLines: 2,
-        decoration: const InputDecoration(
-          labelText: 'Privatni detalj',
+        decoration: InputDecoration(
+          labelText: context.tr('Privatni detalj', 'Private detail'),
           prefixIcon: Icon(Icons.lock_outline),
         ),
       ),
@@ -1893,7 +1986,7 @@ String _dateTimeLabel(BuildContext context, DateTime date) {
   final time = TimeOfDay.fromDateTime(date.toLocal());
   final label = MaterialLocalizations.of(context)
       .formatTimeOfDay(time, alwaysUse24HourFormat: true);
-  return '${_dateLabel(date)}, $label';
+  return '${_dateLabel(context, date)}, $label';
 }
 
 String _incidentDateLabel(BuildContext context, ItemReport report) {
@@ -1920,21 +2013,21 @@ String _locationCode(String location) => location.characters
     .replaceAll('Ž', 'Z')
     .replaceAll('Đ', 'D');
 
-String _dateLabel(DateTime date) {
+String _dateLabel(BuildContext context, DateTime date) {
   final local = date.toLocal();
   if (local.year == DateTime.now().year &&
       local.month == DateTime.now().month &&
       local.day == DateTime.now().day) {
-    return 'Danas';
+    return context.tr('Danas', 'Today');
   }
   return '${local.day.toString().padLeft(2, '0')}. ${local.month.toString().padLeft(2, '0')}.';
 }
 
-String _closedLabel(String? reason) => switch (reason) {
-  'RETURNED_THROUGH_LOSTLY' => 'Vraćen',
-  'FOUND_MYSELF' => 'Pronađen',
-  'NO_LONGER_LOOKING' => 'Zatvoren',
-  _ => 'Zatvoren',
+String _closedLabel(BuildContext context, String? reason) => switch (reason) {
+  'RETURNED_THROUGH_LOSTLY' => context.tr('Vraćen', 'Returned'),
+  'FOUND_MYSELF' => context.tr('Pronađen', 'Found'),
+  'NO_LONGER_LOOKING' => context.tr('Zatvoren', 'Closed'),
+  _ => context.tr('Zatvoren', 'Closed'),
 };
 
 String _returnedLabel(int count) =>
@@ -1946,13 +2039,14 @@ String _activeLabel(int count) => switch (count) {
   _ => '$count aktivnih prijava',
 };
 
-String _pickupStatus(String? status) => switch (status) {
-  'PENDING' => 'Čeka odgovor',
-  'ACCEPTED' => 'Zahtjev prihvaćen',
-  'REJECTED' => 'Zahtjev odbijen',
-  'CANCELED' => 'Zahtjev otkazan',
-  _ => status ?? 'Status nije dostupan',
+String _pickupStatus(BuildContext context, String? status) => switch (status) {
+  'PENDING' => context.tr('Čeka odgovor', 'Awaiting response'),
+  'ACCEPTED' => context.tr('Zahtjev prihvaćen', 'Request accepted'),
+  'REJECTED' => context.tr('Zahtjev odbijen', 'Request declined'),
+  'CANCELED' => context.tr('Zahtjev otkazan', 'Request cancelled'),
+  _ => status ?? context.tr('Status nije dostupan', 'Status unavailable'),
 };
 
-String _requestLabel(String status) =>
-    status == 'PENDING' ? 'Zahtjev poslan' : _pickupStatus(status);
+String _requestLabel(BuildContext context, String status) => status == 'PENDING'
+    ? context.tr('Zahtjev poslan', 'Request sent')
+    : _pickupStatus(context, status);

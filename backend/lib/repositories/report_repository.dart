@@ -168,6 +168,10 @@ class ReportRepository {
     required String? status,
     required String? category,
     required int? daysBack,
+    DateTime? from,
+    DateTime? until,
+    bool oldest = false,
+    bool myGroups = false,
     required String? group,
     required double? radiusKm,
     required double latitude,
@@ -178,16 +182,15 @@ class ReportRepository {
       'r.location_name, c.name AS category, g.name AS group_name, '
       'u.name AS reporter_name, '
       '(SELECT p.photo_url FROM item_photos p '
-      'WHERE p.report_id = r.report_id ORDER BY p.position, p.created_at LIMIT 1) AS photo_url '
+      'WHERE p.report_id = r.report_id ORDER BY p.position, p.created_at LIMIT 1) AS photo_url, r.location_lat::float8,r.location_lng::float8 '
       'FROM item_reports r '
       'JOIN categories c ON c.category_id = r.category_id '
       'JOIN users u ON u.user_id = r.user_id '
       'LEFT JOIN groups g ON g.group_id = r.group_id '
       'WHERE r.status = \'OPEN\' AND (NOT COALESCE(g.is_private, FALSE) OR EXISTS '
       '(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$9::uuid)) '
-      'AND (\$1::text IS NULL OR r.title ILIKE \'%\' || \$1 || \'%\' '
-      'OR COALESCE(r.description, \'\') ILIKE \'%\' || \$1 || \'%\' '
-      'OR COALESCE(r.location_name, \'\') ILIKE \'%\' || \$1 || \'%\') '
+      '''AND NOT EXISTS (SELECT 1 FROM regexp_split_to_table(trim(COALESCE(\$1::text,'')), '[[:space:]]+') term
+        WHERE strpos(lower(concat_ws(' ',r.title,r.description,r.location_name,c.name)),lower(term)) = 0) '''
       'AND (\$2::text IS NULL OR r.type = \$2) '
       'AND (\$3::text IS NULL OR c.name = \$3) '
       'AND (\$4::int IS NULL OR r.created_at >= NOW() - '
@@ -203,7 +206,10 @@ class ReportRepository {
       'POWER(SIN(RADIANS(r.location_lng::double precision - '
       '\$8::double precision) / 2), 2)'
       ')) <= \$6)) '
-      'ORDER BY r.created_at DESC LIMIT 100',
+      'AND (\$10::timestamptz IS NULL OR r.created_at >= \$10) '
+      'AND (\$11::timestamptz IS NULL OR r.created_at < \$11) '
+      'AND (NOT \$12::boolean OR EXISTS(SELECT 1 FROM group_members membership WHERE membership.group_id=r.group_id AND membership.user_id=\$9)) '
+      'ORDER BY r.created_at ${oldest ? "ASC" : "DESC"}, r.report_id LIMIT 100',
       parameters: [
         query,
         status,
@@ -214,6 +220,9 @@ class ReportRepository {
         latitude,
         longitude,
         userId,
+        from,
+        until,
+        myGroups,
       ],
     );
 
@@ -230,6 +239,8 @@ class ReportRepository {
         'group': row[7],
         'reporter': row[8],
         'photoUrl': row[9],
+        'latitude': row[10],
+        'longitude': row[11],
       };
     }).toList();
     await _resolvePhotos(reports);
@@ -421,5 +432,66 @@ class ReportRepository {
       'incidentTitles': incidents,
       'unreadMessages': row[3]! as int,
     };
+  }
+
+  Future<Map<String, Object?>?> details(String id, String userId) async {
+    final rows = await _database.execute(
+      '''SELECT r.colors, r.private_detail IS NOT NULL, u.created_at, r.user_id = \$2,
+        ARRAY(SELECT photo_url FROM item_photos WHERE report_id = r.report_id ORDER BY position, created_at),
+        (SELECT m.match_id FROM matches m JOIN item_reports other
+         ON other.report_id = CASE WHEN m.lost_report_id = r.report_id THEN m.found_report_id ELSE m.lost_report_id END
+         WHERE r.report_id IN (m.lost_report_id,m.found_report_id) AND other.user_id = \$2 AND other.status = 'OPEN'
+         ORDER BY m.created_at DESC LIMIT 1),
+        (SELECT COUNT(*) FROM item_reports f WHERE f.user_id = r.user_id AND f.type = 'FOUND'
+         AND (f.closed_reason = 'RETURNED_THROUGH_LOSTLY' OR EXISTS (
+           SELECT 1 FROM matches m JOIN pickup_requests p USING(match_id)
+           JOIN return_confirmations c USING(request_id) WHERE m.found_report_id = f.report_id)))
+      FROM item_reports r JOIN users u USING(user_id) LEFT JOIN groups g ON g.group_id=r.group_id
+      WHERE r.report_id = \$1 AND (r.user_id = \$2 OR (r.status = 'OPEN' AND (NOT COALESCE(g.is_private,false)
+      OR EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$2))))''',
+      parameters: [id, userId],
+    );
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    final photos = [
+      for (final path in row[4] as List) <String, Object?>{'photoUrl': path},
+    ];
+    await _resolvePhotos(photos);
+    return {
+      'colors': row[0],
+      'hasPrivateDetail': row[1],
+      'memberSince': (row[2] as DateTime).year,
+      'isMine': row[3],
+      'photos': [
+        for (final p in photos)
+          if (p['photoUrl'] != null) p['photoUrl'],
+      ],
+      'matchId': row[5]?.toString(),
+      'returned': row[6],
+    };
+  }
+
+  Future<bool> requestPickup(
+    String id,
+    String matchId,
+    String userId,
+    String message,
+  ) async {
+    final rows = await _database.execute(
+      '''INSERT INTO pickup_requests (match_id, user_id, message)
+      SELECT m.match_id, mine.user_id, \$4 FROM matches m
+      JOIN item_reports found ON found.report_id = m.found_report_id
+      JOIN item_reports mine ON mine.report_id = m.lost_report_id
+      LEFT JOIN groups g ON g.group_id = found.group_id
+      WHERE found.report_id = \$1 AND m.match_id = \$2 AND mine.user_id = \$3
+        AND found.user_id <> mine.user_id AND mine.status = 'OPEN' AND found.status = 'OPEN'
+        AND (NOT COALESCE(g.is_private,false) OR EXISTS (
+          SELECT 1 FROM group_members gm WHERE gm.group_id = g.group_id AND gm.user_id = mine.user_id))
+      ON CONFLICT (match_id) DO UPDATE SET match_id = EXCLUDED.match_id
+        WHERE pickup_requests.user_id = EXCLUDED.user_id
+      RETURNING request_id''',
+      parameters: [id, matchId, userId, message],
+    );
+    return rows.isNotEmpty;
   }
 }

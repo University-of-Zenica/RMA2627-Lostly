@@ -323,16 +323,25 @@ class LostlyApiService {
     String? status,
     String? category,
     int? daysBack,
+    DateTime? from,
+    DateTime? until,
+    bool oldest = false,
+    bool myGroups = false,
+    LatLng? location,
     String? group,
     double? radiusKm,
   }) async {
-    final center = searchLocation;
+    final center = location ?? searchLocation;
     final uri = _uri('/reports', {
       ...?query != null && query.trim().isNotEmpty
           ? {'query': query.trim()}
           : null,
       ...?status == null ? null : {'status': status},
       ...?category == null ? null : {'category': category},
+      if (oldest) 'sort': 'oldest',
+      if (myGroups) 'my_groups': 'true',
+      if (from != null) 'from': from.toUtc().toIso8601String(),
+      if (until != null) 'until': until.toUtc().toIso8601String(),
       ...?daysBack == null ? null : {'days_back': '$daysBack'},
       ...?group == null ? null : {'group': group},
       ...?radiusKm == null
@@ -553,5 +562,15 @@ class LostlyApiService {
   Future<ItemReport> publishReport(Map<String, Object?> draft) async {
     final json = await _request('POST', '/reports', body: draft);
     return ItemReport.fromJson(json['report'] as Map<String, dynamic>);
+  }
+
+  Future<Map<String, dynamic>> getReportDetails(String id) =>
+      _request('GET', '/reports/$id');
+  Future<void> requestPickup(String id, String match, String message) async {
+    await _request(
+      'POST',
+      '/reports/$id/pickup',
+      body: {'matchId': match, 'message': message},
+    );
   }
 }

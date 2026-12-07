@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lostly/models/lostly_user.dart';
+import 'package:lostly/app/language.dart';
+import 'package:lostly/theme/theme.dart';
 import 'package:lostly/screens/edit_profile_screen.dart';
 import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/screens/login_screen.dart';
@@ -237,6 +239,106 @@ void main() {
     });
   });
 
+  test('custom date and membership filters use the same request for count and results', () async {
+    final requests = <Uri>[];
+    final api = LostlyApiService(
+      client: MockClient((request) async {
+        requests.add(request.url);
+        return _jsonResponse(200, {'reports': []});
+      }),
+    );
+    final range = DateTimeRange(
+      start: DateTime(2026, 11, 28),
+      end: DateTime(2026, 11, 30),
+    );
+    final filters = const SearchFilters(
+      daysBack: 7,
+      myGroups: true,
+    ).copyWith(dates: range, clearRadius: true);
+    await filters.search(api, 'wallet');
+    await filters.search(api, 'wallet', oldest: true);
+    final expected = {
+      'query': 'wallet',
+      'my_groups': 'true',
+      'from': range.start.toUtc().toIso8601String(),
+      'until': DateTime(2026, 12, 1).toUtc().toIso8601String(),
+    };
+    expect(requests.first.queryParameters, expected);
+    expect(requests.last.queryParameters, {...expected, 'sort': 'oldest'});
+  });
+
+  for (final english in [false, true]) {
+    for (final dark in [false, true]) {
+      testWidgets(
+        'a home card opens item details (English: $english, dark: $dark)',
+        (tester) async {
+          final api = LostlyApiService(
+            client: MockClient((request) async {
+              return switch (request.url.path) {
+                '/api/reports' => _jsonResponse(200, {
+                  'reports': [
+                    {
+                      'id': 'wallet',
+                      'title': 'Test wallet',
+                      'type': 'FOUND',
+                      'createdAt': '2026-12-07T10:00:00Z',
+                      'category': 'Novčanici i torbe',
+                      'reporter': 'Tarik',
+                      'description': 'Leather with stitching',
+                    },
+                  ],
+                }),
+                '/api/reports/wallet' => _jsonResponse(200, {
+                  'photos': [],
+                  'colors': ['brown'],
+                  'isMine': false,
+                  'memberSince': 2025,
+                  'returned': 5,
+                  'hasPrivateDetail': true,
+                }),
+                '/api/matches/summary' => _jsonResponse(200, {
+                  'count': 0,
+                  'group': '',
+                }),
+                _ => _jsonResponse(200, {'count': 0, 'notifications': []}),
+              };
+            }),
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: dark ? LostlyTheme.dark : LostlyTheme.light,
+              builder: (_, child) => LostlyLanguageScope(
+                language: english ? 'en' : 'bs',
+                child: child!,
+              ),
+              home: HomeScreen(
+                user: const LostlyUser(
+                  id: 'viewer',
+                  name: 'Viewer',
+                  email: 'viewer@example.test',
+                ),
+                apiService: api,
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Test wallet'));
+          await tester.tap(find.text('Test wallet'));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(english ? 'This is mine' : 'Ovo je moje'),
+            findsOneWidget,
+          );
+          expect(find.text(english ? 'Brown' : 'Smeđa'), findsOneWidget);
+          expect(
+            find.text(english ? 'Member since 2025' : 'Član od 2025.'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
   testWidgets('home search has no border and the search icon submits query', (
     tester,
   ) async {
@@ -725,55 +827,97 @@ void main() {
     expect(find.byType(RegisterScreen), findsNothing);
   });
 
-  testWidgets('search filters load their categories and communities', (
-    tester,
-  ) async {
-    final api = LostlyApiService(
-      authStorage: MemoryAuthStorage(),
-      client: MockClient((request) async {
-        switch (request.url.path) {
-          case '/api/reports':
-            return _jsonResponse(200, {'reports': [], 'count': 0});
-          case '/api/categories':
-            return _jsonResponse(200, {
-              'categories': ['Novčanici i torbe', 'Ključevi'],
-            });
-          case '/api/groups':
-            return _jsonResponse(200, {
-              'groups': ['FER 2026'],
-            });
-          default:
-            return _jsonResponse(404, {'message': 'Not found'});
-        }
-      }),
-    );
+  for (final dark in [false, true]) {
+    testWidgets('selected search filter contrast (dark: $dark)', (
+      tester,
+    ) async {
+      final api = LostlyApiService(
+        authStorage: MemoryAuthStorage(),
+        client: MockClient((request) async {
+          switch (request.url.path) {
+            case '/api/reports':
+              return _jsonResponse(200, {'reports': [], 'count': 0});
+            case '/api/categories':
+              return _jsonResponse(200, {
+                'categories': ['Novčanici i torbe', 'Ključevi'],
+              });
+            case '/api/groups':
+              return _jsonResponse(200, {
+                'groups': ['FER 2026'],
+              });
+            default:
+              return _jsonResponse(404, {'message': 'Not found'});
+          }
+        }),
+      );
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: SearchResultsScreen(
-          api: api,
-          user: const LostlyUser(
-            id: 'user-id',
-            name: 'Alden Camdzic',
-            email: 'alden@example.test',
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: dark ? LostlyTheme.dark : LostlyTheme.light,
+          home: SearchResultsScreen(
+            api: api,
+            user: const LostlyUser(
+              id: 'user-id',
+              name: 'Alden Camdzic',
+              email: 'alden@example.test',
+            ),
+            query: 'novčanik',
+            filters: const SearchFilters(),
           ),
-          query: 'novčanik',
-          filters: const SearchFilters(),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.tune).first);
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune).first);
+      await tester.pumpAndSettle();
 
-    expect(find.text('Filteri'), findsOneWidget);
-    expect(find.text('Datum'), findsOneWidget);
-    expect(find.text('Zajednica'), findsOneWidget);
-    expect(find.text('Novčanici i torbe'), findsOneWidget);
-    expect(find.text('FER 2026'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
+      expect(find.text('Filteri'), findsOneWidget);
+      expect(find.text('Datum'), findsOneWidget);
+      expect(find.text('Zajednica'), findsOneWidget);
+      expect(find.text('Novčanici i torbe'), findsOneWidget);
+      final fill = dark ? Colors.white : Colors.black;
+      final ink = dark ? Colors.black : Colors.white;
+      final sheet = find.byType(BottomSheet);
+      final segmented = tester.widget<SegmentedButton<String?>>(
+        find.byType(SegmentedButton<String?>),
+      );
+      expect(
+        segmented.style!.backgroundColor!.resolve({WidgetState.selected}),
+        fill,
+      );
+      expect(
+        ChipTheme.of(tester.element(find.byType(FilterChip).first))
+            .selectedColor,
+        fill,
+      );
+      for (final label in ['Izgubljeno', 'Novčanici i torbe', 'Danas']) {
+        final choice = find.descendant(of: sheet, matching: find.text(label));
+        await tester.ensureVisible(choice);
+        await tester.tap(choice);
+        await tester.pumpAndSettle();
+        final rendered = find.descendant(
+          of: choice,
+          matching: find.byType(RichText),
+        );
+        expect(
+          tester.widget<RichText>(rendered).text.style?.color,
+          ink,
+          reason: label,
+        );
+      }
+      await tester.scrollUntilVisible(
+        find.text('FER 2026'),
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(BottomSheet),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(find.text('FER 2026'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
   testWidgets('search filters can clear the selected report status', (
     tester,
   ) async {
@@ -819,6 +963,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(reportRequests.last.queryParameters.containsKey('status'), isFalse);
+    await tester.tap(find.text('2 km'));
+    await tester.pumpAndSettle();
+    expect(
+      reportRequests.last.queryParameters.containsKey('radius_km'),
+      isFalse,
+    );
+    expect(
+      reportRequests.last.queryParameters.containsKey('latitude'),
+      isFalse,
+    );
   });
 }
 

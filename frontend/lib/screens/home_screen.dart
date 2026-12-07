@@ -1,17 +1,21 @@
 import '../components/profile_surface.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import '../config/config.dart';
 import 'chat_list_screen.dart';
 import 'report_item_screen.dart';
 import '../app/language.dart';
 import '../components/report_photo.dart';
 import 'profile_screen.dart';
+import 'item_details_screen.dart';
 import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -22,6 +26,11 @@ class HomeScreen extends StatefulWidget {
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
+}
+
+extension on BuildContext {
+  Color get selectedFilterFill => isDark ? Colors.white : Colors.black;
+  Color get selectedFilterInk => isDark ? Colors.black : Colors.white;
 }
 
 class _ActiveFilterChip extends StatelessWidget {
@@ -36,8 +45,10 @@ class _ActiveFilterChip extends StatelessWidget {
     child: FilledButton.tonal(
       onPressed: onRemove,
       style: FilledButton.styleFrom(
-        backgroundColor: LostlyColors.graphite,
-        foregroundColor: Colors.white,
+        minimumSize: const Size(0, 36),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        backgroundColor: context.selectedFilterFill,
+        foregroundColor: context.selectedFilterInk,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -63,7 +74,12 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _api = widget.apiService ?? LostlyApiService.shared;
     _user = widget.user;
-    _reports = _api.getReports();
+    _reload();
+  }
+
+  bool _oldestFirst = false;
+  void _reload() {
+    _reports = _api.getReports(oldest: _oldestFirst);
     _matches = _api.getMatchSummary();
   }
 
@@ -74,6 +90,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openResults({
+    bool map = false,
     SearchFilters filters = const SearchFilters(),
   }) async {
     await Navigator.of(context).push<void>(
@@ -83,11 +100,20 @@ class _HomeScreenState extends State<HomeScreen> {
           user: _user,
           query: _queryController.text.trim(),
           filters: filters,
+          showMap: map,
         ),
       ),
     );
+    await _refreshHome();
+  }
+
+  Future<void> _refreshHome() async {
     final user = await _api.restoreSession();
-    if (user != null && mounted) setState(() => _user = user);
+    if (!mounted) return;
+    setState(() {
+      if (user != null) _user = user;
+      _reload();
+    });
   }
 
   Future<void> _openProfile() async {
@@ -96,8 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => ProfileScreen(user: _user, apiService: _api),
       ),
     );
-    final user = await _api.restoreSession();
-    if (user != null && mounted) setState(() => _user = user);
+    await _refreshHome();
   }
 
   Future<void> _openChats() async {
@@ -106,8 +131,7 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => ChatListScreen(user: _user, apiService: _api),
       ),
     );
-    final user = await _api.restoreSession();
-    if (user != null && mounted) setState(() => _user = user);
+    await _refreshHome();
   }
 
   Future<void> _openFilters() async {
@@ -121,7 +145,7 @@ class _HomeScreenState extends State<HomeScreen> {
         initialFilters: const SearchFilters(),
       ),
     );
-    if (filters != null) _openResults(filters: filters);
+    if (filters != null && mounted) _openResults(filters: filters);
   }
 
   @override
@@ -131,10 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         child: RefreshIndicator(
           onRefresh: () async {
-            setState(() {
-              _reports = _api.getReports();
-              _matches = _api.getMatchSummary();
-            });
+            setState(_reload);
             await _reports;
           },
           child: ListView(
@@ -144,9 +165,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   const Icon(Icons.location_on_outlined, size: 23),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      'Centar, Sarajevo',
+                      _api.searchLocation == null
+                          ? context.tr('Centar, Sarajevo', 'Central Sarajevo')
+                          : context.tr('Moja lokacija', 'My location'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
@@ -154,7 +177,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Obavijesti',
+                    onPressed: _openFilters,
+                    icon: const Icon(Icons.expand_more, size: 18),
+                    tooltip: context.tr(
+                      'Promijeni lokaciju',
+                      'Change search location',
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: context.tr('Obavijesti', 'Notifications'),
                     onPressed: () => Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(
                         builder: (_) => NotificationsScreen(apiService: _api),
@@ -170,7 +201,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 'Lost and found',
                 style: TextStyle(
                   fontFamily: 'Barlow Condensed',
-                  fontSize: 38,
+                  fontSize: 32,
                   fontWeight: FontWeight.w900,
                   height: 1,
                   letterSpacing: -0.5,
@@ -188,22 +219,31 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Row(
                   children: [
                     _QuickFilter(
-                      label: 'Sve',
+                      label: context.tr('Sve', 'All'),
                       selected: true,
                       onTap: () => _openResults(),
                     ),
                     _QuickFilter(
-                      label: 'Izgubljeno',
+                      label: context.tr('Izgubljeno', 'Lost'),
                       color: LostlyColors.lost,
                       onTap: () => _openResults(
                         filters: const SearchFilters(status: 'LOST'),
                       ),
                     ),
                     _QuickFilter(
-                      label: 'Pronađeno',
+                      label: context.tr('Pronađeno', 'Found'),
                       color: LostlyColors.found,
                       onTap: () => _openResults(
                         filters: const SearchFilters(status: 'FOUND'),
+                      ),
+                    ),
+                    _QuickFilter(
+                      label: context.tr('Moje zajednice', 'My communities'),
+                      onTap: () => _openResults(
+                        filters: const SearchFilters(
+                          myGroups: true,
+                          radiusKm: null,
+                        ),
                       ),
                     ),
                   ],
@@ -217,12 +257,18 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (summary == null || summary.count == 0) {
                     if (snapshot.hasError) {
                       return _InlineError(
-                        message: 'Poklapanja trenutno nisu dostupna.',
+                        message: context.tr(
+                          'Poklapanja trenutno nisu dostupna.',
+                          'Matches are unavailable.',
+                        ),
                       );
                     }
                     return const SizedBox.shrink();
                   }
-                  return _MatchBanner(summary: summary);
+                  return InkWell(
+                    onTap: _openProfile,
+                    child: _MatchBanner(summary: summary),
+                  );
                 },
               ),
               const SizedBox(height: 20),
@@ -240,10 +286,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => _openResults(),
-                    child: const LocalizedText(
-                      'Prvo najnovije',
-                      'Newest first',
+                    onPressed: () => setState(() {
+                      _oldestFirst = !_oldestFirst;
+                      _reload();
+                    }),
+                    child: Text(
+                      _oldestFirst
+                          ? context.tr('Prvo najstarije', 'Oldest first')
+                          : context.tr('Prvo najnovije', 'Newest first'),
                     ),
                   ),
                 ],
@@ -260,14 +310,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (snapshot.hasError) {
                     return _LoadError(
                       onRetry: () => setState(() {
-                        _reports = _api.getReports();
+                        _reports = _api.getReports(oldest: _oldestFirst);
                       }),
                     );
                   }
                   final reports = snapshot.data ?? const <ItemReport>[];
                   if (reports.isEmpty) {
-                    return const _InlineError(
-                      message: 'Još nema prijavljenih predmeta.',
+                    return _InlineError(
+                      message: context.tr(
+                        'Još nema prijavljenih predmeta.',
+                        'No items reported yet.',
+                      ),
                     );
                   }
                   return Column(
@@ -275,7 +328,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       for (final report in reports.take(8))
                         Padding(
                           padding: const EdgeInsets.only(bottom: 12),
-                          child: _ReportCard(report: report, compact: false),
+                          child: _ReportCard(
+                            report: report,
+                            compact: false,
+                            onChanged: () => setState(_reload),
+                            api: _api,
+                          ),
                         ),
                     ],
                   );
@@ -291,7 +349,7 @@ class _HomeScreenState extends State<HomeScreen> {
             MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
           );
           if (published == true && mounted) {
-            final reports = _api.getReports();
+            final reports = _api.getReports(oldest: _oldestFirst);
             final matches = _api.getMatchSummary();
             setState(() {
               _reports = reports;
@@ -308,18 +366,19 @@ class _HomeScreenState extends State<HomeScreen> {
         apiService: _api,
         selectedIndex: 0,
         onDestinationSelected: (index) {
-          if (index == 3) {
+          if (index == 1) {
+            _openResults(
+              map: true,
+              filters: const SearchFilters(radiusKm: null),
+            );
+          } else if (index == 2) {
+            _openResults(
+              filters: const SearchFilters(myGroups: true, radiusKm: null),
+            );
+          } else if (index == 3) {
             _openChats();
           } else if (index == 4) {
             _openProfile();
-          } else if (index != 0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${const ['Početna', 'Mapa', 'Zajednice', 'Poruke'][index]} uskoro stiže.',
-                ),
-              ),
-            );
           }
         },
       ),
@@ -332,6 +391,9 @@ class SearchFilters {
     this.status,
     this.category,
     this.daysBack,
+    this.dates,
+    this.myGroups = false,
+    this.center,
     this.group,
     this.radiusKm = 2,
   });
@@ -339,8 +401,37 @@ class SearchFilters {
   final String? status;
   final String? category;
   final int? daysBack;
+  final DateTimeRange? dates;
+  final bool myGroups;
+  final LatLng? center;
+  DateTime? get until => dates == null
+      ? null
+      : DateTime(dates!.end.year, dates!.end.month, dates!.end.day + 1);
   final String? group;
-  final double radiusKm;
+  final double? radiusKm;
+
+  Future<List<ItemReport>> search(
+    LostlyApiService api,
+    String query, {
+    bool oldest = false,
+  }) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    return api.getReports(
+      query: query,
+      status: status,
+      category: category,
+      group: group,
+      myGroups: myGroups,
+      daysBack: daysBack == 1 ? null : daysBack,
+      from: daysBack == 1 ? today : dates?.start,
+      until: daysBack == 1
+          ? DateTime(today.year, today.month, today.day + 1)
+          : until,
+      radiusKm: radiusKm,
+      location: center,
+      oldest: oldest,
+    );
+  }
 
   SearchFilters copyWith({
     String? status,
@@ -348,6 +439,11 @@ class SearchFilters {
     int? daysBack,
     String? group,
     double? radiusKm,
+    DateTimeRange? dates,
+    bool clearDates = false,
+    bool? myGroups,
+    LatLng? center,
+    bool clearRadius = false,
     bool clearStatus = false,
     bool clearCategory = false,
     bool clearDaysBack = false,
@@ -355,9 +451,12 @@ class SearchFilters {
   }) => SearchFilters(
     status: clearStatus ? null : status ?? this.status,
     category: clearCategory ? null : category ?? this.category,
-    daysBack: clearDaysBack ? null : daysBack ?? this.daysBack,
+    center: center ?? this.center,
+    myGroups: myGroups ?? this.myGroups,
+    dates: clearDates || daysBack != null ? null : dates ?? this.dates,
+    daysBack: clearDaysBack || dates != null ? null : daysBack ?? this.daysBack,
     group: clearGroup ? null : group ?? this.group,
-    radiusKm: radiusKm ?? this.radiusKm,
+    radiusKm: clearRadius ? null : radiusKm ?? this.radiusKm,
   );
 }
 
@@ -368,12 +467,14 @@ class SearchResultsScreen extends StatefulWidget {
     required this.user,
     required this.query,
     required this.filters,
+    this.showMap = false,
   });
 
   final LostlyApiService api;
   final LostlyUser user;
   final String query;
   final SearchFilters filters;
+  final bool showMap;
 
   @override
   State<SearchResultsScreen> createState() => _SearchResultsScreenState();
@@ -381,6 +482,15 @@ class SearchResultsScreen extends StatefulWidget {
 
 class _SearchResultsScreenState extends State<SearchResultsScreen> {
   late SearchFilters _filters;
+  late final _searchInput = TextEditingController(text: widget.query);
+  @override
+  void dispose() {
+    _searchInput.dispose();
+    super.dispose();
+  }
+
+  late bool _map = widget.showMap;
+  bool _oldest = false;
   late Future<List<ItemReport>> _reports;
 
   @override
@@ -390,14 +500,8 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     _reports = _loadReports();
   }
 
-  Future<List<ItemReport>> _loadReports() => widget.api.getReports(
-    query: widget.query,
-    status: _filters.status,
-    category: _filters.category,
-    daysBack: _filters.daysBack,
-    group: _filters.group,
-    radiusKm: _filters.radiusKm,
-  );
+  Future<List<ItemReport>> _loadReports() =>
+      _filters.search(widget.api, _searchInput.text.trim(), oldest: _oldest);
 
   void _changeFilters(SearchFilters Function(SearchFilters) update) {
     setState(() {
@@ -413,7 +517,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _SearchFiltersSheet(
         api: widget.api,
-        query: widget.query,
+        query: _searchInput.text.trim(),
         initialFilters: _filters,
       ),
     );
@@ -455,19 +559,25 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                           ),
                         ],
                       ),
-                      child: Text(
-                        widget.query.isEmpty
-                            ? 'Pretraži predmete'
-                            : widget.query,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 17),
+                      child: TextFormField(
+                        controller: _searchInput,
+                        textInputAction: TextInputAction.search,
+                        onFieldSubmitted: (_) => setState(() {
+                          _reports = _loadReports();
+                        }),
+                        decoration: InputDecoration(
+                          hintText: context.tr(
+                            'Pretraži predmete',
+                            'Search items',
+                          ),
+                          border: InputBorder.none,
+                        ),
                       ),
                     ),
                   ),
                   IconButton(
-                    onPressed: _showFilters,
-                    icon: const Icon(Icons.tune),
+                    onPressed: () => setState(() => _map = !_map),
+                    icon: Icon(_map ? Icons.list : Icons.map_outlined),
                   ),
                 ],
               ),
@@ -480,31 +590,46 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                 children: [
                   OutlinedButton.icon(
                     onPressed: _showFilters,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 36),
+                    ),
                     icon: const Icon(Icons.tune, size: 18),
                     label: Text('${_activeFilterCount(_filters)}'),
                   ),
+                  if (_filters.myGroups)
+                    _ActiveFilterChip(
+                      label: context.tr('Moje zajednice', 'My communities'),
+                      onRemove: () =>
+                          _changeFilters((f) => f.copyWith(myGroups: false)),
+                    ),
                   if (_filters.status != null)
                     _ActiveFilterChip(
                       label: _filters.status == 'LOST'
-                          ? 'Izgubljeno'
-                          : 'Pronađeno',
+                          ? context.tr('Izgubljeno', 'Lost')
+                          : context.tr('Pronađeno', 'Found'),
                       onRemove: () => _changeFilters(
                         (filters) => filters.copyWith(clearStatus: true),
                       ),
                     ),
                   if (_filters.category != null)
                     _ActiveFilterChip(
-                      label: _filters.category!,
+                      label: context.categoryLabel(_filters.category!),
                       onRemove: () => _changeFilters(
                         (filters) => filters.copyWith(clearCategory: true),
                       ),
                     ),
                   if (_filters.daysBack != null)
                     _ActiveFilterChip(
-                      label: _dateFilterLabel(_filters.daysBack!),
+                      label: _dateFilterLabel(context, _filters.daysBack!),
                       onRemove: () => _changeFilters(
                         (filters) => filters.copyWith(clearDaysBack: true),
                       ),
+                    ),
+                  if (_filters.dates case final range?)
+                    _ActiveFilterChip(
+                      label: _rangeLabel(context, range),
+                      onRemove: () =>
+                          _changeFilters((f) => f.copyWith(clearDates: true)),
                     ),
                   if (_filters.group != null)
                     _ActiveFilterChip(
@@ -513,12 +638,13 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                         (filters) => filters.copyWith(clearGroup: true),
                       ),
                     ),
-                  _ActiveFilterChip(
-                    label: _formatRadius(_filters.radiusKm),
-                    onRemove: () => _changeFilters(
-                      (filters) => filters.copyWith(radiusKm: 50),
+                  if (_filters.radiusKm != null)
+                    _ActiveFilterChip(
+                      label: _formatRadius(_filters.radiusKm!),
+                      onRemove: () => _changeFilters(
+                        (filters) => filters.copyWith(clearRadius: true),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -541,6 +667,8 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                             'No search results.',
                           ),
                         )
+                      : _map
+                      ? _ReportMap(reports: reports, api: widget.api)
                       : Column(
                           children: [
                             Padding(
@@ -552,23 +680,43 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                                       TextSpan(
                                         children: [
                                           TextSpan(
-                                            text:
-                                                '${reports.length} rezultata ',
+                                            text: context.tr(
+                                              '${reports.length} rezultata ',
+                                              '${reports.length} results ',
+                                            ),
                                             style: const TextStyle(
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
+                                          if (_filters.radiusKm != null)
+                                            TextSpan(
+                                              text: context.tr(
+                                                'u krugu od ${_formatRadius(_filters.radiusKm!)}',
+                                                'within ${_formatRadius(_filters.radiusKm!)}',
+                                              ),
+                                              style: TextStyle(
+                                                color: context.panelMuted,
+                                              ),
+                                            ),
                                         ],
                                       ),
                                     ),
                                   ),
-                                  Text(
-                                    'u krugu od ${_formatRadius(_filters.radiusKm)}',
-                                    style: TextStyle(color: context.panelMuted),
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      minimumSize: Size.zero,
+                                    ),
+                                    onPressed: () => setState(() {
+                                      _oldest = !_oldest;
+                                      _reports = _loadReports();
+                                    }),
+                                    icon: const Icon(Icons.swap_vert, size: 18),
+                                    label: Text(
+                                      _oldest
+                                          ? context.tr('Najstarije', 'Oldest')
+                                          : context.tr('Najnovije', 'Newest'),
+                                    ),
                                   ),
-                                  const Icon(Icons.swap_vert),
-                                  const SizedBox(width: 4),
-                                  const LocalizedText('Najnovije', 'Newest'),
                                 ],
                               ),
                             ),
@@ -584,8 +732,11 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                                 separatorBuilder: (_, _) =>
                                     const SizedBox(height: 10),
                                 itemBuilder: (context, index) => _ReportCard(
+                                  api: widget.api,
                                   report: reports[index],
                                   compact: true,
+                                  onChanged: () =>
+                                      setState(() => _reports = _loadReports()),
                                 ),
                               ),
                             ),
@@ -599,9 +750,15 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
       ),
       bottomNavigationBar: LostlyNavigation(
         apiService: widget.api,
-        selectedIndex: 0,
+        selectedIndex: _map ? 1 : 0,
         onDestinationSelected: (index) {
-          if (index == 3) {
+          if (index == 0) {
+            Navigator.pop(context);
+          } else if (index == 1) {
+            setState(() => _map = true);
+          } else if (index == 2) {
+            _changeFilters((f) => f.copyWith(myGroups: true));
+          } else if (index == 3) {
             Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
                 builder: (_) =>
@@ -613,14 +770,6 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
               MaterialPageRoute<void>(
                 builder: (_) =>
                     ProfileScreen(user: widget.user, apiService: widget.api),
-              ),
-            );
-          } else if (index != 0) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '${const ['Početna', 'Mapa', 'Zajednice', 'Poruke'][index]} uskoro stiže.',
-                ),
               ),
             );
           }
@@ -643,7 +792,7 @@ class _SearchEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    height: 58,
+    height: 52,
     padding: const EdgeInsets.symmetric(horizontal: 12),
     decoration: BoxDecoration(
       color: context.panelColor,
@@ -659,7 +808,7 @@ class _SearchEntry extends StatelessWidget {
     child: Row(
       children: [
         IconButton(
-          tooltip: 'Pretraži',
+          tooltip: context.tr('Pretraži', 'Search'),
           onPressed: onSearch,
           icon: const Icon(
             Icons.search,
@@ -673,8 +822,11 @@ class _SearchEntry extends StatelessWidget {
             controller: controller,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => onSearch(),
-            decoration: const InputDecoration(
-              hintText: 'Traži novčanik, ključeve, telefon...',
+            decoration: InputDecoration(
+              hintText: context.tr(
+                'Traži novčanik, ključeve, telefon...',
+                'Search wallets, keys, phones...',
+              ),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
@@ -711,15 +863,13 @@ class _QuickFilter extends StatelessWidget {
         minimumSize: const Size(0, 42),
         padding: const EdgeInsets.symmetric(horizontal: 14),
         backgroundColor: selected
-            ? (context.isDark ? LostlyColors.signalSoft : LostlyColors.graphite)
+            ? context.selectedFilterFill
             : context.panelColor,
         foregroundColor: selected
-            ? (context.isDark ? LostlyColors.graphite : Colors.white)
+            ? context.selectedFilterInk
             : context.panelText,
         side: BorderSide(
-          color: selected && context.isDark
-              ? LostlyColors.signalSoft
-              : context.panelOutline,
+          color: selected ? context.selectedFilterFill : context.panelOutline,
         ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
@@ -757,7 +907,7 @@ class _MatchBanner extends StatelessWidget {
             color: LostlyColors.signal,
             borderRadius: BorderRadius.circular(14),
           ),
-          child: const Icon(Icons.link, size: 28),
+          child: const Icon(Icons.link, size: 28, color: LostlyColors.graphite),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -765,7 +915,10 @@ class _MatchBanner extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${summary.count} moguća poklapanja',
+                context.tr(
+                  '${summary.count} moguća poklapanja',
+                  '${summary.count} possible matches',
+                ),
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 16,
@@ -774,7 +927,10 @@ class _MatchBanner extends StatelessWidget {
               ),
               if (summary.group.isNotEmpty)
                 Text(
-                  'od toga u grupi ${summary.group}',
+                  context.tr(
+                    'od toga u grupi ${summary.group}',
+                    'including matches in ${summary.group}',
+                  ),
                   style: const TextStyle(color: Color(0xFFADB2B5)),
                 ),
             ],
@@ -787,134 +943,217 @@ class _MatchBanner extends StatelessWidget {
 }
 
 class _ReportCard extends StatelessWidget {
-  const _ReportCard({required this.report, required this.compact});
+  const _ReportCard({
+    required this.api,
+    required this.report,
+    required this.compact,
+    required this.onChanged,
+  });
 
   final ItemReport report;
   final bool compact;
+  final VoidCallback onChanged;
+  final LostlyApiService api;
 
   @override
   Widget build(BuildContext context) {
+    final center =
+        api.searchLocation ??
+        const LatLng(AppConfig.searchLatitude, AppConfig.searchLongitude);
+    final distance = report.latitude == null || report.longitude == null
+        ? null
+        : const Distance()(center, LatLng(report.latitude!, report.longitude!));
     final statusColor = report.isFound ? LostlyColors.found : LostlyColors.lost;
-    return Container(
-      padding: EdgeInsets.all(compact ? 12 : 14),
-      decoration: BoxDecoration(
-        color: context.panelColor,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 10,
-            offset: Offset(0, 4),
+    return InkWell(
+      onTap: () async {
+        final changed = await Navigator.of(context).push<bool>(
+          MaterialPageRoute(
+            builder: (_) => ItemDetailsScreen(report: report, api: api),
           ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: compact ? 14 : 16,
-            height: compact ? 14 : 16,
-            margin: EdgeInsets.only(
-              top: compact ? 7 : 10,
-              right: compact ? 10 : 12,
+        );
+        if (context.mounted && changed == true) onChanged();
+      },
+      child: Container(
+        padding: EdgeInsets.all(compact ? 12 : 14),
+        decoration: BoxDecoration(
+          color: context.panelColor,
+          borderRadius: BorderRadius.circular(22),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x10000000),
+              blurRadius: 10,
+              offset: Offset(0, 4),
             ),
-            decoration: BoxDecoration(
-              color: LostlyColors.canvas,
-              shape: BoxShape.circle,
-            ),
-          ),
-          _ItemPlaceholder(report: report, size: compact ? 56 : 82),
-          SizedBox(width: compact ? 12 : 14),
-          Expanded(
-            child: Column(
+          ],
+        ),
+        child: Column(
+          children: [
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      _timeAgo(report.createdAt),
-                      style: TextStyle(color: context.panelMuted, fontSize: 12),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 7),
-                Text(
-                  report.title,
-                  maxLines: compact ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: compact ? 16 : 17,
-                    fontWeight: FontWeight.w700,
-                    height: 1.15,
+                Container(
+                  width: compact ? 14 : 16,
+                  height: compact ? 14 : 16,
+                  margin: EdgeInsets.only(
+                    top: compact ? 7 : 10,
+                    right: compact ? 10 : 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: context.pageCanvas,
+                    shape: BoxShape.circle,
                   ),
                 ),
-                const SizedBox(height: 5),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
+                _ItemPlaceholder(report: report, size: compact ? 56 : 82),
+                SizedBox(width: compact ? 12 : 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              report.isFound
+                                  ? context.tr('PRONAĐENO', 'FOUND')
+                                  : context.tr('IZGUBLJENO', 'LOST'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            _timeAgo(context, report.createdAt),
+                            style: TextStyle(
+                              color: context.panelMuted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE5E8EA),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        _categoryShort(report.category),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        report.location ?? report.category,
-                        maxLines: compact ? 1 : 2,
+                      const SizedBox(height: 7),
+                      Text(
+                        report.title,
+                        maxLines: compact ? 2 : 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: context.panelMuted,
-                          height: 1.3,
+                          fontSize: compact ? 16 : 17,
+                          fontWeight: FontWeight.w700,
+                          height: 1.15,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              _locationTag(report),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              report.location ?? report.category,
+                              maxLines: compact ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: context.panelMuted,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (!compact) ...[
+              const Divider(height: 24),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      report.code,
+                      style: TextStyle(
+                        color: context.panelMuted,
+                        fontSize: 12,
+                        fontFamily: 'Barlow Condensed',
+                      ),
+                    ),
+                  ),
+                  if (report.group != null)
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .secondaryContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          report.group!,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSecondaryContainer,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ),
-                  ],
-                ),
-                if (!compact && report.group != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    report.group!,
-                    style: TextStyle(color: context.panelMuted, fontSize: 12),
-                  ),
+                  if (distance != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        distance < 1000
+                            ? '${distance.round()} m'
+                            : '${(distance / 1000).toStringAsFixed(1)} km',
+                        style: TextStyle(
+                          color: context.panelMuted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
                 ],
-              ],
-            ),
-          ),
-        ],
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -928,14 +1167,8 @@ class _ItemPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = switch (report.category) {
-      'Ključevi' => Icons.key,
-      'Telefoni i elektronika' => Icons.phone_iphone,
-      'Dokumenti' => Icons.badge_outlined,
-      'Nakit' => Icons.diamond_outlined,
-      'Odjeća' => Icons.checkroom,
-      _ => Icons.account_balance_wallet_outlined,
-    };
+    final icon = _categoryIcon(report.category);
+
     return Container(
       width: size,
       height: size,
@@ -981,6 +1214,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
   late final Future<List<String>> _groups;
   int? _count;
   var _countRequest = 0;
+  static const _radii = <double?>[0.5, 1, 2, 5, 10, 25, null];
   String? _error;
 
   @override
@@ -992,6 +1226,69 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
     _refreshCount();
   }
 
+  Future<void> _pickCenter() async {
+    final initial =
+        _filters.center ??
+        widget.api.searchLocation ??
+        const LatLng(AppConfig.searchLatitude, AppConfig.searchLongitude);
+    LatLng selected = initial;
+    final point = await showDialog<LatLng>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(ctx.tr('Centar pretrage', 'Search centre')),
+        content: SizedBox(
+          width: 320,
+          height: 260,
+          child: StatefulBuilder(
+            builder: (ctx, update) => FlutterMap(
+              options: MapOptions(
+                initialCenter: initial,
+                initialZoom: 14,
+                onTap: (_, point) => update(() => selected = point),
+              ),
+              children: [
+                _mapTiles(),
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      point: selected,
+                      child: const Icon(
+                        Icons.location_pin,
+                        color: LostlyColors.lost,
+                      ),
+                    ),
+                  ],
+                ),
+                SimpleAttributionLayer.singleLink(
+                  text: '© OpenStreetMap contributors',
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (widget.api.preferences.value.locationMode == 'while_using')
+            TextButton(
+              onPressed: () async {
+                final point = await widget.api.locate(requestPermission: true);
+                if (ctx.mounted && point != null) {
+                  Navigator.pop(ctx, point);
+                }
+              },
+              child: Text(ctx.tr('Moja lokacija', 'My location')),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, selected),
+            child: Text(ctx.tr('Primijeni', 'Apply')),
+          ),
+        ],
+      ),
+    );
+    if (mounted && point != null) {
+      _change((f) => f.copyWith(center: point));
+    }
+  }
+
   Future<void> _refreshCount() async {
     final requestId = ++_countRequest;
     setState(() {
@@ -999,14 +1296,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
       _error = null;
     });
     try {
-      final reports = await widget.api.getReports(
-        query: widget.query,
-        status: _filters.status,
-        category: _filters.category,
-        daysBack: _filters.daysBack,
-        group: _filters.group,
-        radiusKm: _filters.radiusKm,
-      );
+      final reports = await _filters.search(widget.api, widget.query);
       if (mounted && requestId == _countRequest) {
         setState(() => _count = reports.length);
       }
@@ -1024,282 +1314,355 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+    final fill = context.selectedFilterFill;
+    final ink = context.selectedFilterInk;
+    return ChipTheme(
+      data: Theme.of(context).chipTheme.copyWith(
+        backgroundColor: context.panelColor,
+        selectedColor: fill,
+        secondarySelectedColor: fill,
+        checkmarkColor: ink,
+        secondaryLabelStyle: TextStyle(color: ink),
+        labelStyle: TextStyle(
+          color: WidgetStateColor.resolveWith(
+            (states) =>
+                states.contains(WidgetState.selected) ? ink : context.panelText,
+          ),
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
         ),
-        decoration: BoxDecoration(
-          color: context.panelColor,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        child: Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 10),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: const Color(0xFFB8BEC3),
-                borderRadius: BorderRadius.circular(5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+          ),
+          decoration: BoxDecoration(
+            color: context.panelColor,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            children: [
+              Container(
+                margin: const EdgeInsets.only(top: 10),
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB8BEC3),
+                  borderRadius: BorderRadius.circular(5),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Filteri',
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: LocalizedText(
+                        'Filteri',
+                        'Filters',
+                        style: TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        _change((_) => const SearchFilters(radiusKm: 50)),
-                    child: const LocalizedText('Očisti sve', 'Clear all'),
-                  ),
-                ],
+                    TextButton(
+                      onPressed: () =>
+                          _change((_) => const SearchFilters(radiusKm: null)),
+                      child: const LocalizedText('Očisti sve', 'Clear all'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                children: [
-                  const _FilterHeading('Vrsta prijave'),
-                  const SizedBox(height: 10),
-                  SegmentedButton<String?>(
-                    segments: const [
-                      ButtonSegment(
-                        value: null,
-                        label: LocalizedText('Sve', 'All'),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  children: [
+                    const _FilterHeading('Vrsta prijave', 'Report type'),
+                    const SizedBox(height: 10),
+                    SegmentedButton<String?>(
+                      style: SegmentedButton.styleFrom(
+                        selectedBackgroundColor: fill,
+                        selectedForegroundColor: ink,
                       ),
-                      ButtonSegment(
-                        value: 'LOST',
-                        label: LocalizedText('Izgubljeno', 'Lost'),
-                      ),
-                      ButtonSegment(
-                        value: 'FOUND',
-                        label: LocalizedText('Pronađeno', 'Found'),
-                      ),
-                    ],
-                    selected: {_filters.status},
-                    onSelectionChanged: (selected) {
-                      final status = selected.first;
-                      _change(
-                        (filters) => filters.copyWith(
-                          status: status,
-                          clearStatus: status == null,
+                      segments: const [
+                        ButtonSegment(
+                          value: null,
+                          label: LocalizedText('Sve', 'All'),
                         ),
-                      );
-                    },
-                    showSelectedIcon: false,
-                  ),
-                  const SizedBox(height: 22),
-                  const _FilterHeading('Kategorija'),
-                  const SizedBox(height: 8),
-                  FutureBuilder<List<String>>(
-                    future: _categories,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return const Text(
-                          'Kategorije se trenutno ne mogu učitati.',
-                        );
-                      }
-                      if (!snapshot.hasData) {
-                        return const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      return Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final category in snapshot.data!)
-                            FilterChip(
-                              label: Text(category),
-                              selected: _filters.category == category,
-                              onSelected: (_) => _change(
-                                (filters) => filters.copyWith(
-                                  category: _filters.category == category
-                                      ? null
-                                      : category,
-                                  clearCategory: _filters.category == category,
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 22),
-                  const _FilterHeading('Datum'),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      for (final (label, days) in const [
-                        ('Danas', 1),
-                        ('Zadnjih 7 dana', 7),
-                        ('Zadnjih 30 dana', 30),
-                      ])
-                        ChoiceChip(
-                          label: Text(label),
-                          selected: _filters.daysBack == days,
-                          onSelected: (_) => _change(
-                            (filters) => filters.copyWith(
-                              daysBack: _filters.daysBack == days ? null : days,
-                              clearDaysBack: _filters.daysBack == days,
-                            ),
+                        ButtonSegment(
+                          value: 'LOST',
+                          label: LocalizedText('Izgubljeno', 'Lost'),
+                        ),
+                        ButtonSegment(
+                          value: 'FOUND',
+                          label: LocalizedText('Pronađeno', 'Found'),
+                        ),
+                      ],
+                      selected: {_filters.status},
+                      onSelectionChanged: (selected) {
+                        final status = selected.first;
+                        _change(
+                          (filters) => filters.copyWith(
+                            status: status,
+                            clearStatus: status == null,
                           ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  const _FilterHeading('Zajednica'),
-                  const SizedBox(height: 8),
-                  FutureBuilder<List<String>>(
-                    future: _groups,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        return const Text(
-                          'Zajednice se trenutno ne mogu učitati.',
                         );
-                      }
-                      if (!snapshot.hasData) {
-                        return const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Center(child: CircularProgressIndicator()),
-                        );
-                      }
-                      return Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          for (final group in snapshot.data!)
-                            ChoiceChip(
-                              label: Text(group),
-                              selected: _filters.group == group,
-                              onSelected: (_) => _change(
-                                (filters) => filters.copyWith(
-                                  group: _filters.group == group ? null : group,
-                                  clearGroup: _filters.group == group,
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 22),
-                  Row(
-                    children: [
-                      const Expanded(child: _FilterHeading('Lokacija')),
-                      Text('U krugu od ${_formatRadius(_filters.radiusKm)}'),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Icon(Icons.location_on_outlined, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          widget.api.searchLocation == null
-                              ? context.tr(
-                                  'Centar, Sarajevo',
-                                  'Central Sarajevo',
-                                )
-                              : context.tr('Moja lokacija', 'My location'),
-                        ),
-                      ),
-                      if (widget.api.preferences.value.locationMode ==
-                          'while_using')
-                        TextButton(
-                          onPressed: () async {
-                            final point = await widget.api.locate(
-                              requestPermission: true,
-                            );
-                            if (!context.mounted) return;
-                            if (point == null) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    context.tr(
-                                      'Lokacija nije dostupna.',
-                                      'Location unavailable.',
-                                    ),
+                      },
+                      showSelectedIcon: false,
+                    ),
+                    const SizedBox(height: 14),
+                    const _FilterHeading('Kategorija', 'Category'),
+                    const SizedBox(height: 8),
+                    FutureBuilder<List<String>>(
+                      future: _categories,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const LocalizedText(
+                            'Kategorije se trenutno ne mogu učitati.',
+                            'Categories are unavailable.',
+                          );
+                        }
+                        if (!snapshot.hasData) {
+                          return const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final category in snapshot.data!)
+                              FilterChip(
+                                avatar: Icon(_categoryIcon(category), size: 16),
+                                label: Text(context.categoryLabel(category)),
+                                selected: _filters.category == category,
+                                onSelected: (_) => _change(
+                                  (filters) => filters.copyWith(
+                                    category: _filters.category == category
+                                        ? null
+                                        : category,
+                                    clearCategory:
+                                        _filters.category == category,
                                   ),
                                 ),
-                              );
-                            } else {
-                              _refreshCount();
-                            }
-                          },
-                          child: Text(
-                            context.tr(
-                              'Koristi moju lokaciju',
-                              'Use my location',
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    const _FilterHeading('Datum', 'Date'),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final (_, days) in const [
+                          ('Danas', 1),
+                          ('Zadnjih 7 dana', 7),
+                          ('Zadnjih 30 dana', 30),
+                        ])
+                          ChoiceChip(
+                            label: Text(_dateFilterLabel(context, days)),
+                            selected: _filters.daysBack == days,
+                            onSelected: (_) => _change(
+                              (filters) => filters.copyWith(
+                                daysBack: _filters.daysBack == days
+                                    ? null
+                                    : days,
+                                clearDaysBack: _filters.daysBack == days,
+                              ),
                             ),
                           ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        icon: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 16,
                         ),
-                    ],
-                  ),
-                  Slider(
-                    value: _filters.radiusKm,
-                    min: 0.5,
-                    max: 50,
-                    divisions: 99,
-                    onChanged: (value) => setState(
-                      () => _filters = _filters.copyWith(radiusKm: value),
-                    ),
-                    onChangeEnd: (_) => _refreshCount(),
-                  ),
-                  const Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('500 m'),
-                      LocalizedText('Cijeli grad', 'Entire city'),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-              child: Column(
-                children: [
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        _error!,
-                        style: const TextStyle(color: LostlyColors.lost),
+                        label: Text(
+                          _filters.dates == null
+                              ? context.tr('Odaberi datume', 'Choose dates')
+                              : _rangeLabel(context, _filters.dates!),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: _filters.dates == null ? null : fill,
+                          foregroundColor: _filters.dates == null ? null : ink,
+                          minimumSize: const Size(0, 36),
+                        ),
+                        onPressed: () async {
+                          final today = DateTime.now();
+                          final range = await showDateRangePicker(
+                            context: context,
+                            firstDate: DateTime(1900),
+                            lastDate: today,
+                            initialDateRange: _filters.dates,
+                          );
+                          if (mounted && range != null) {
+                            _change((f) => f.copyWith(dates: range));
+                          }
+                        },
                       ),
                     ),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton(
-                      onPressed: _count == null
-                          ? null
-                          : () => Navigator.pop(context, _filters),
-                      child: Text(
-                        _count == null
-                            ? 'Učitavanje rezultata...'
-                            : 'Prikaži $_count rezultata',
+                    const _FilterHeading('Zajednica', 'Community'),
+                    const SizedBox(height: 8),
+                    FutureBuilder<List<String>>(
+                      future: _groups,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const LocalizedText(
+                            'Zajednice se trenutno ne mogu učitati.',
+                            'Communities are unavailable.',
+                          );
+                        }
+                        if (!snapshot.hasData) {
+                          return const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              label: LocalizedText(
+                                'Sve zajednice',
+                                'All communities',
+                              ),
+                              selected: _filters.group == null,
+                              onSelected: (_) =>
+                                  _change((f) => f.copyWith(clearGroup: true)),
+                            ),
+                            for (final group in snapshot.data!)
+                              ChoiceChip(
+                                label: Text(group),
+                                selected: _filters.group == group,
+                                onSelected: (_) => _change(
+                                  (filters) => filters.copyWith(
+                                    group: _filters.group == group
+                                        ? null
+                                        : group,
+                                    clearGroup: _filters.group == group,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: _FilterHeading('Lokacija', 'Location'),
+                        ),
+                        Text(
+                          _filters.radiusKm == null
+                              ? context.tr('Bez ograničenja', 'Any distance')
+                              : context.tr(
+                                  'U krugu od ${_formatRadius(_filters.radiusKm!)}',
+                                  'Within ${_formatRadius(_filters.radiusKm!)}',
+                                ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Icon(Icons.location_on_outlined, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _filters.center != null
+                                ? '${_filters.center!.latitude.toStringAsFixed(3)}, ${_filters.center!.longitude.toStringAsFixed(3)}'
+                                : widget.api.searchLocation == null
+                                ? context.tr(
+                                    'Centar, Sarajevo',
+                                    'Central Sarajevo',
+                                  )
+                                : context.tr('Moja lokacija', 'My location'),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _pickCenter,
+                          child: Text(context.tr('Promijeni', 'Change')),
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      value: _radii
+                          .indexOf(_filters.radiusKm)
+                          .clamp(0, _radii.length - 1)
+                          .toDouble(),
+                      max: (_radii.length - 1).toDouble(),
+                      divisions: _radii.length - 1,
+                      onChanged: (value) => setState(() {
+                        _count = null;
+                        _countRequest++;
+                        _filters = _filters.copyWith(
+                          radiusKm: _radii[value.round()],
+                          clearRadius: _radii[value.round()] == null,
+                        );
+                      }),
+                      onChangeEnd: (_) => _refreshCount(),
+                    ),
+                    const Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('500 m'),
+                        LocalizedText('Cijeli grad', 'Entire city'),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                child: Column(
+                  children: [
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: _count == null
+                            ? null
+                            : () => Navigator.pop(context, _filters),
+                        child: Text(
+                          _count == null
+                              ? context.tr(
+                                  'Učitavanje rezultata...',
+                                  'Loading results...',
+                                )
+                              : context.tr(
+                                  'Prikaži $_count rezultata',
+                                  'Show $_count results',
+                                ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1307,13 +1670,14 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
 }
 
 class _FilterHeading extends StatelessWidget {
-  const _FilterHeading(this.text);
+  const _FilterHeading(this.text, this.english);
+  final String english;
 
   final String text;
 
   @override
   Widget build(BuildContext context) => Text(
-    text,
+    context.tr(text, english),
     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
   );
 }
@@ -1357,35 +1721,140 @@ class _InlineError extends StatelessWidget {
   );
 }
 
-String _categoryShort(String category) => switch (category) {
-  'Novčanici i torbe' => 'TORBE',
-  'Telefoni i elektronika' => 'UREĐAJI',
-  'Ključevi' => 'KLJUČEVI',
-  _ => category.toUpperCase(),
+IconData _categoryIcon(String category) => switch (category) {
+  'Ključevi' => Icons.key,
+  'Telefoni i elektronika' => Icons.phone_iphone,
+  'Dokumenti' => Icons.badge_outlined,
+  'Nakit' => Icons.diamond_outlined,
+  'Odjeća' => Icons.checkroom,
+  'Ostalo' => Icons.category_outlined,
+  _ => Icons.account_balance_wallet_outlined,
 };
+String _locationTag(ItemReport r) {
+  final words = (r.location ?? '').trim().toUpperCase();
+  if (words.startsWith('TRAMVAJSKA STANICA MARIJIN') ||
+      words.startsWith('MARIJIN DVOR')) {
+    return 'MDV';
+  }
+  final letters = words.replaceAll(RegExp('[^A-ZČĆĐŠŽ]'), '');
+  return letters.isEmpty
+      ? '—'
+      : letters.substring(0, letters.length.clamp(0, 3));
+}
 
 String _formatRadius(double kilometers) => kilometers < 1
     ? '${(kilometers * 1000).round()} m'
     : '${kilometers.toStringAsFixed(kilometers % 1 == 0 ? 0 : 1)} km';
 
 int _activeFilterCount(SearchFilters filters) =>
+    (filters.myGroups ? 1 : 0) +
     (filters.status == null ? 0 : 1) +
     (filters.category == null ? 0 : 1) +
-    (filters.daysBack == null ? 0 : 1) +
+    (filters.daysBack == null && filters.dates == null ? 0 : 1) +
     (filters.group == null ? 0 : 1) +
-    1;
+    (filters.radiusKm == null ? 0 : 1);
 
-String _dateFilterLabel(int days) => switch (days) {
-  1 => 'Danas',
-  7 => 'Zadnjih 7 dana',
-  _ => 'Zadnjih 30 dana',
+String _dateFilterLabel(BuildContext context, int days) => switch (days) {
+  1 => context.tr('Danas', 'Today'),
+  7 => context.tr('Zadnjih 7 dana', 'Last 7 days'),
+  _ => context.tr('Zadnjih 30 dana', 'Last 30 days'),
 };
 
-String _timeAgo(DateTime dateTime) {
+String _timeAgo(BuildContext context, DateTime dateTime) {
   final difference = DateTime.now().difference(dateTime.toLocal());
-  if (difference.inMinutes < 1) return 'upravo';
-  if (difference.inMinutes < 60) return 'prije ${difference.inMinutes} min';
-  if (difference.inHours < 24) return 'prije ${difference.inHours} h';
-  if (difference.inDays == 1) return 'Jučer';
-  return 'prije ${difference.inDays} dana';
+  if (difference.inMinutes < 1) return context.tr('upravo', 'just now');
+  if (difference.inMinutes < 60) {
+    return context.tr(
+      'prije ${difference.inMinutes} min',
+      '${difference.inMinutes} min ago',
+    );
+  }
+  if (difference.inHours < 24) {
+    return context.tr(
+      'prije ${difference.inHours} h',
+      '${difference.inHours} h ago',
+    );
+  }
+  if (difference.inDays == 1) return context.tr('Jučer', 'Yesterday');
+  return context.tr(
+    'prije ${difference.inDays} dana',
+    '${difference.inDays} days ago',
+  );
 }
+
+String _rangeLabel(BuildContext context, DateTimeRange range) {
+  final format = MaterialLocalizations.of(context).formatCompactDate;
+  return '${format(range.start)} – ${format(range.end)}';
+}
+
+class _ReportMap extends StatelessWidget {
+  const _ReportMap({required this.reports, required this.api});
+  final List<ItemReport> reports;
+  final LostlyApiService api;
+  @override
+  Widget build(BuildContext context) {
+    final points = [
+      for (final r in reports)
+        if (r.latitude != null && r.longitude != null)
+          LatLng(r.latitude!, r.longitude!),
+    ];
+    if (points.isEmpty) {
+      return Center(
+        child: Text(
+          context.tr(
+            'Nema predmeta sa lokacijom.',
+            'No items with a location.',
+          ),
+        ),
+      );
+    }
+    return FlutterMap(
+      options: MapOptions(
+        initialCenter: points.first,
+        initialZoom: 14,
+        initialCameraFit: points.toSet().length < 2
+            ? null
+            : CameraFit.coordinates(
+                coordinates: points,
+                padding: const EdgeInsets.all(42),
+                maxZoom: 16,
+              ),
+      ),
+      children: [
+        _mapTiles(),
+        MarkerLayer(
+          markers: [
+            for (final r in reports)
+              if (r.latitude != null && r.longitude != null)
+                Marker(
+                  point: LatLng(r.latitude!, r.longitude!),
+                  child: IconButton(
+                    padding: EdgeInsets.zero,
+                    tooltip: r.title,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ItemDetailsScreen(report: r, api: api),
+                      ),
+                    ),
+                    icon: Icon(
+                      Icons.location_on,
+                      color: r.isFound ? LostlyColors.found : LostlyColors.lost,
+                    ),
+                  ),
+                ),
+          ],
+        ),
+        SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
+      ],
+    );
+  }
+}
+
+TileLayer _mapTiles() => TileLayer(
+  urlTemplate: const String.fromEnvironment(
+    'MAP_TILE_URL',
+    defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  ),
+  userAgentPackageName: 'ba.lostly.app',
+);

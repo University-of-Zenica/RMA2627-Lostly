@@ -15,6 +15,20 @@ class LostlyLanguageScope extends InheritedWidget {
 }
 
 extension LostlyLanguage on BuildContext {
+  String categoryLabel(String value) => tr(
+    value,
+    const {
+          'Novčanici i torbe': 'Wallets and bags',
+          'Ključevi': 'Keys',
+          'Telefoni i elektronika': 'Phones and electronics',
+          'Dokumenti': 'Documents',
+          'Nakit': 'Jewellery',
+          'Odjeća': 'Clothing',
+          'Ostalo': 'Other',
+        }[value] ??
+        value,
+  );
+
   String tr(String bosnian, String english) =>
       dependOnInheritedWidgetOfExactType<LostlyLanguageScope>()?.language ==
           'en'

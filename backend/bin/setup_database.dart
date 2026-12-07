@@ -4,6 +4,8 @@ import 'package:postgres/postgres.dart';
 
 import 'package:lostly_api/backend.dart';
 
+import 'seed_demo_photos.dart' show seedDemoPhotos;
+
 Future<void> main(List<String> arguments) async {
   final migrationsOnly = arguments.contains('--migrations-only');
   final database = await openDatabase();
@@ -42,6 +44,9 @@ Future<void> main(List<String> arguments) async {
         queryMode: QueryMode.simple,
       );
       stdout.writeln('Applied seed ${seed.uri.pathSegments.last}');
+    }
+    if (environmentValue('SUPABASE_MEDIA_BUCKET', '').isNotEmpty) {
+      await seedDemoPhotos(database);
     }
   } finally {
     await database.close();

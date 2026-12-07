@@ -74,7 +74,7 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'Car keys');
     await tester.tap(find.byType(DropdownButtonFormField<String>).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ključevi').hitTestable().last);
+    await tester.tap(find.text('Keys').hitTestable().last);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
     await tester.tap(find.text('Continue'));

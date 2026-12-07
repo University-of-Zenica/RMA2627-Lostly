@@ -5,7 +5,7 @@ class LostlySettings {
     this.notifyRequestStatus = true,
     this.notifyNearbyItems = false,
     this.locationMode = 'while_using',
-    this.themeMode = 'system',
+    this.themeMode = 'light',
     this.language = 'bs',
   });
 

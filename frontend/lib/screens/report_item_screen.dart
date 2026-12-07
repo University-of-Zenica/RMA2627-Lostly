@@ -16,7 +16,12 @@ import '../theme/colors.dart';
 import 'profile_screen.dart';
 
 class ReportItemScreen extends StatefulWidget {
-  const ReportItemScreen({super.key, required this.api});
+  const ReportItemScreen({
+    super.key,
+    required this.api,
+    this.initialFound = false,
+  });
+  final bool initialFound;
 
   final LostlyApiService api;
 
@@ -26,19 +31,6 @@ class ReportItemScreen extends StatefulWidget {
 
 class _ReportItemScreenState extends State<ReportItemScreen> {
   static const _cityCenter = LatLng(43.8591, 18.431);
-  static const _palette = [
-    ('black', 'Crna', 'Black', Color(0xFF17191B)),
-    ('brown', 'Smeđa', 'Brown', Color(0xFF754B2D)),
-    ('white', 'Bijela', 'White', Colors.white),
-    ('grey', 'Siva', 'Grey', Color(0xFF8E949B)),
-    ('red', 'Crvena', 'Red', Color(0xFFC33627)),
-    ('blue', 'Plava', 'Blue', Color(0xFF2554BA)),
-    ('green', 'Zelena', 'Green', Color(0xFF268355)),
-    ('yellow', 'Žuta', 'Yellow', Color(0xFFEAB830)),
-    ('orange', 'Narandžasta', 'Orange', Color(0xFFF18427)),
-    ('purple', 'Ljubičasta', 'Purple', Color(0xFF8048B6)),
-    ('pink', 'Ružičasta', 'Pink', Color(0xFFDA6898)),
-  ];
   final _id = const Uuid().v4();
   final _title = TextEditingController();
   final _description = TextEditingController();
@@ -50,7 +42,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   late Future<(List<String>, List<Map<String, dynamic>>)> _options =
       _loadOptions();
   var _step = 0;
-  var _found = false;
+  late bool _found = widget.initialFound;
   var _returnToReview = false;
   var _busy = false;
   var _locating = false;
@@ -146,11 +138,11 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
           }
           continue;
         }
-        final codec = await ui.instantiateImageCodec(
-          await file.readAsBytes(),
-          targetWidth: 256,
-          targetHeight: 256,
-          allowUpscaling: false,
+        final codec = await ui.instantiateImageCodecWithSize(
+          await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes()),
+          getTargetSize: (width, height) => width >= height
+              ? ui.TargetImageSize(width: width.clamp(1, 256))
+              : ui.TargetImageSize(height: height.clamp(1, 256)),
         );
         try {
           final frame = await codec.getNextFrame();
@@ -754,7 +746,10 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
               ),
               items: [
                 for (final value in categories)
-                  DropdownMenuItem(value: value, child: Text(value)),
+                  DropdownMenuItem(
+                    value: value,
+                    child: Text(context.categoryLabel(value)),
+                  ),
               ],
               onChanged: (value) => setState(() => _category = value),
             ),
@@ -765,9 +760,10 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
               spacing: 7,
               runSpacing: 7,
               children: [
-                for (final (key, bs, en, color) in _palette.take(
-                  _showMoreColors ? _palette.length : 6,
-                ))
+                for (final (key, bs, en, color)
+                    in LostlyColors.itemPalette.take(
+                      _showMoreColors ? LostlyColors.itemPalette.length : 6,
+                    ))
                   Semantics(
                     selected: _colors.contains(key),
                     child: IconButton(
@@ -1352,6 +1348,19 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                           ),
                         ),
                         const SizedBox(height: 18),
+                        if (_photos.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Image.memory(
+                                _photos.first,
+                                height: 120,
+                                width: double.infinity,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
                         Wrap(
                           spacing: 8,
                           runSpacing: 6,

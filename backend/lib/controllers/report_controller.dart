@@ -88,7 +88,18 @@ class ReportController {
       return jsonResponse(400, {'message': 'Lokacija pretrage nije ispravna.'});
     }
 
+    final params = request.url.queryParameters;
+    final from = DateTime.tryParse(params['from'] ?? '');
+    final until = DateTime.tryParse(params['until'] ?? '');
+    if ((params.containsKey('from') || params.containsKey('until')) &&
+        (from == null || until == null || !from.isBefore(until))) {
+      return jsonResponse(400, {'message': 'Neispravan raspon datuma.'});
+    }
     final reports = await _repository.searchReports(
+      from: from,
+      until: until,
+      oldest: params['sort'] == 'oldest',
+      myGroups: params['my_groups'] == 'true',
       userId: request.context['userId'] as String?,
       query: query == null || query.isEmpty ? null : query,
       status: status,
@@ -209,4 +220,41 @@ class ReportController {
   bool _isUuid(String value) => RegExp(
     r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
   ).hasMatch(value);
+
+  Future<Response> details(Request request, String id) async {
+    if (!ReportSubmission.isUuid(id)) {
+      return jsonResponse(400, {'message': 'Neispravan ID.'});
+    }
+    final result = await _repository.details(
+      id,
+      request.context['userId']! as String,
+    );
+    return result == null
+        ? jsonResponse(404, {'message': 'Prijava nije dostupna.'})
+        : jsonResponse(200, result);
+  }
+
+  Future<Response> pickup(Request request, String id) async {
+    final body = await requestBody(request);
+    final match = body?['matchId'];
+    final message = body?['message'];
+    if (!ReportSubmission.isUuid(id) ||
+        !ReportSubmission.isUuid(match) ||
+        message is! String ||
+        message.trim().isEmpty ||
+        message.length > 500) {
+      return jsonResponse(422, {
+        'message': 'Provjerite zahtjev za preuzimanje.',
+      });
+    }
+    final ok = await _repository.requestPickup(
+      id,
+      match as String,
+      request.context['userId']! as String,
+      message.trim(),
+    );
+    return ok
+        ? jsonResponse(200, {'sent': true})
+        : jsonResponse(409, {'message': 'Zahtjev nije dostupan.'});
+  }
 }

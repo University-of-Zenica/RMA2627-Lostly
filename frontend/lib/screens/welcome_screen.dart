@@ -8,13 +8,18 @@ import '../theme/colors.dart';
 import 'login_screen.dart';
 import 'register_screen.dart';
 
+extension on BuildContext {
+  Color get welcomeBackground => isDark ? Colors.black : Colors.white;
+  Color get welcomeText => isDark ? Colors.white : Colors.black;
+}
+
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: context.pageCanvas,
+      backgroundColor: context.welcomeBackground,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
@@ -22,13 +27,13 @@ class WelcomeScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const _BrandHeader(),
-              const SizedBox(height: 22),
+              const SizedBox(height: 40),
               const _ItemPreviews(),
-              const SizedBox(height: 20),
-              const Text(
+              const SizedBox(height: 30),
+              Text(
                 'Nešto ste izgubili?\nNešto ste pronašli?',
                 style: TextStyle(
-                  color: LostlyColors.graphite,
+                  color: context.welcomeText,
                   fontSize: 42,
                   height: 1.02,
                   fontWeight: FontWeight.w900,
@@ -37,12 +42,12 @@ class WelcomeScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              const Text(
-                'Objavite za minut. Lostly povezuje prijave izgubljenih i '
-                'pronađenih predmeta i javi vam kad dvije lične stvari liče '
+              Text(
+                'Objavite za minut. Lostly poredi prijave izgubljenih i '
+                'pronađenih predmeta i javi vam kad dvije liče '
                 'na isti predmet.',
                 style: TextStyle(
-                  color: LostlyColors.mutedText,
+                  color: context.welcomeText,
                   fontSize: 15,
                   height: 1.45,
                   fontFamily: 'Barlow',
@@ -50,6 +55,7 @@ class WelcomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               ElevatedButton(
+                style: ElevatedButton.styleFrom(foregroundColor: Colors.black, backgroundColor: LostlyColors.signal),
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const RegisterScreen()),
@@ -61,6 +67,11 @@ class WelcomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: context.welcomeText,
+                  side: BorderSide(color: context.welcomeText),
+                ),
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -91,7 +102,7 @@ class _BrandHeader extends StatelessWidget {
         Text(
           'Lostly',
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: LostlyColors.graphite,
+            color: context.welcomeText,
             fontSize: 28,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.5,
@@ -122,7 +133,7 @@ class _BrandMark extends StatelessWidget {
           child: Container(
             width: 8,
             height: 8,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: LostlyColors.graphite,
               shape: BoxShape.circle,
             ),
@@ -158,7 +169,7 @@ class _ItemPreviews extends StatelessWidget {
                     status: 'IZGUBLJENO',
                     statusColor: LostlyColors.lost,
                     itemName: 'Crni kožni novčanik',
-                    code: 'IZG-4K70',
+                    code: 'IZG-4K7Q',
                     height: 150,
                     itemLines: 1,
                   ),
@@ -184,6 +195,7 @@ class _ItemPreviews extends StatelessWidget {
                 child: IgnorePointer(
                   child: CustomPaint(
                     painter: _MatchConnectorPainter(
+                      color: LostlyColors.graphite,
                       cardWidth: cardWidth,
                       secondLeft: secondLeft,
                     ),
@@ -226,7 +238,7 @@ class _ItemCard extends StatelessWidget {
       height: height,
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       decoration: BoxDecoration(
-        color: LostlyColors.white,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(22),
         boxShadow: const [
           BoxShadow(
@@ -280,8 +292,7 @@ class _ItemCard extends StatelessWidget {
                             ),
                             child: Text(
                               status,
-                              style: const TextStyle(
-                                color: LostlyColors.white,
+                              style: const TextStyle(color: Colors.white,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.5,
@@ -294,7 +305,7 @@ class _ItemCard extends StatelessWidget {
                             itemName,
                             maxLines: itemLines,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: LostlyColors.graphite,
                               fontSize: 15,
                               height: 1.15,
@@ -311,27 +322,17 @@ class _ItemCard extends StatelessWidget {
               const SizedBox(height: 6),
               const _StitchedDivider(),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.center,
-                      child: Text(
-                        code,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: LostlyColors.mutedText,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.6,
-                          fontFamily: 'Barlow Condensed',
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                code,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: LostlyColors.graphite,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.6,
+                  fontFamily: 'Barlow Condensed',
+                ),
               ),
             ],
           ),
@@ -349,7 +350,7 @@ class _TicketNotch extends StatelessWidget {
     return Container(
       width: 16,
       height: 16,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: LostlyColors.canvas,
         shape: BoxShape.circle,
       ),
@@ -374,10 +375,12 @@ class _StitchedDivider extends StatelessWidget {
 
 class _MatchConnectorPainter extends CustomPainter {
   const _MatchConnectorPainter({
+    required this.color,
     required this.cardWidth,
     required this.secondLeft,
   });
 
+  final Color color;
   final double cardWidth;
   final double secondLeft;
 
@@ -387,7 +390,7 @@ class _MatchConnectorPainter extends CustomPainter {
       ..moveTo(30, 48)
       ..cubicTo(5, 96, 20, 196, secondLeft + 20, 218);
     final paint = Paint()
-      ..color = LostlyColors.graphite
+      ..color = color
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
@@ -402,6 +405,7 @@ class _MatchConnectorPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MatchConnectorPainter oldDelegate) =>
+      oldDelegate.color != color ||
       oldDelegate.cardWidth != cardWidth ||
       oldDelegate.secondLeft != secondLeft;
 }
@@ -447,7 +451,7 @@ class _MatchPill extends StatelessWidget {
           ),
         ],
       ),
-      child: const Row(
+      child: Row(
         children: [
           _LinkedRingsMark(),
           SizedBox(width: 9),

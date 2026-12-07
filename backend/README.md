@@ -23,6 +23,10 @@ Run `dart run bin/migrate_item_photos.dart` from `backend/` to copy existing
 inline item photos to the configured bucket. The command can be rerun after an
 interruption. Existing inline photos remain readable until they are migrated.
 
+With Storage configured, the normal database setup also attaches representative
+photos to seeded demo reports. Run `dart run bin/seed_demo_photos.dart` from
+`backend/` to apply just the photos. Reports with an existing photo are skipped.
+
 Set `JWT_SECRET` in the backend environment (at least 32 bytes) before starting
 the API. Authentication returns a 24-hour HS256 bearer token. Profile and
 user-owned report endpoints require that token.

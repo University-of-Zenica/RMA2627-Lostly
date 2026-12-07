@@ -128,6 +128,18 @@ class ApiRoutes {
           _protected((request) => chatController.image(request, id))(request),
     );
     router.get('/api/conversations/unread', _protected(chatController.unread));
+    router.get(
+      '/api/reports/<reportId>',
+      (request, id) => _protected(
+        (request) => reportController.details(request, id),
+      )(request),
+    );
+    router.post(
+      '/api/reports/<id>/pickup',
+      (request, id) => _protected(
+        (request) => reportController.pickup(request, id),
+      )(request),
+    );
     return router;
   }
 

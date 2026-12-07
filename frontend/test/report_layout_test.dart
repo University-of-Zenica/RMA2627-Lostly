@@ -74,8 +74,8 @@ void main() {
           1,
         );
       }
-      await tester.scrollUntilVisible(find.text('Prijava je zatvorena'), 150);
-      expect(find.text('Prijava je zatvorena'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Report is closed'), 150);
+      expect(find.text('Report is closed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

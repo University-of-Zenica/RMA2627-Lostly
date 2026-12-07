@@ -10,6 +10,8 @@ class ItemReport {
     required this.group,
     required this.reporter,
     required this.photoUrl,
+    this.latitude,
+    this.longitude,
     this.status = 'OPEN',
     this.closedReason,
     this.matchCount = 0,
@@ -19,6 +21,7 @@ class ItemReport {
     this.occurredTime,
   });
 
+  final double? latitude, longitude;
   final String id;
   final String title;
   final String? description;
@@ -56,6 +59,8 @@ class ItemReport {
     bool clearDescription = false,
     bool clearLocation = false,
   }) => ItemReport(
+    latitude: latitude,
+    longitude: longitude,
     id: id,
     title: title ?? this.title,
     description: clearDescription ? null : description ?? this.description,
@@ -78,6 +83,8 @@ class ItemReport {
   );
 
   factory ItemReport.fromJson(Map<String, dynamic> json) => ItemReport(
+    latitude: (json['latitude'] as num?)?.toDouble(),
+    longitude: (json['longitude'] as num?)?.toDouble(),
     id: json['id'] as String,
     title: json['title'] as String,
     description: json['description'] as String?,
