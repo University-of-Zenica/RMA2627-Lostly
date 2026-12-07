@@ -178,6 +178,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
         ],
       ),
       bottomNavigationBar: LostlyNavigation(
+        apiService: widget.apiService,
         selectedIndex: 3,
         onDestinationSelected: _onDestination,
       ),

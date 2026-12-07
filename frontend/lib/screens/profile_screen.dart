@@ -277,6 +277,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     ),
     bottomNavigationBar: LostlyNavigation(
+      apiService: widget.apiService,
       selectedIndex: 4,
       onDestinationSelected: (index) {
         if (index == 0) {

@@ -53,6 +53,20 @@ class ChatRepository {
         .toList();
   }
 
+  /// Broj nepročitanih poruka, 0 ako su obavijesti o porukama isključene.
+  Future<int> unreadCount(String userId) async {
+    final result = await _database.execute(
+      'SELECT COUNT(*)::int FROM messages m '
+      'JOIN conversation_members c ON c.conversation_id = m.conversation_id '
+      'AND c.user_id = \$1 '
+      'WHERE m.sender_id <> \$1 AND NOT m.is_read AND NOT EXISTS '
+      '(SELECT 1 FROM user_settings s '
+      'WHERE s.user_id = \$1 AND NOT s.notify_messages)',
+      parameters: [userId],
+    );
+    return result.first[0]! as int;
+  }
+
   /// Vraća razgovor za poklapanje, a ako ga nema, pravi novi.
   /// `null` ako korisnik nema pravo na to poklapanje.
   Future<String?> openForMatch(String matchId, String userId) =>

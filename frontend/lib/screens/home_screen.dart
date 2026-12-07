@@ -283,6 +283,7 @@ class _HomeScreenState extends State<HomeScreen> {
         label: const Text('Prijavi predmet'),
       ),
       bottomNavigationBar: LostlyNavigation(
+        apiService: _api,
         selectedIndex: 0,
         onDestinationSelected: (index) {
           if (index == 3) {
@@ -572,6 +573,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
         ),
       ),
       bottomNavigationBar: LostlyNavigation(
+        apiService: widget.api,
         selectedIndex: 0,
         onDestinationSelected: (index) {
           if (index == 3) {

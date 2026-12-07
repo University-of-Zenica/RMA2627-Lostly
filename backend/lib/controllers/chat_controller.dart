@@ -15,6 +15,10 @@ class ChatController {
     'conversations': await _repository.conversations(_userId(request)),
   });
 
+  Future<Response> unread(Request request) async => jsonResponse(200, {
+    'count': await _repository.unreadCount(_userId(request)),
+  });
+
   Future<Response> open(Request request) async {
     final matchId = stringValue((await requestBody(request))?['matchId']);
     if (matchId == null || !isUuid(matchId)) return _notFound();

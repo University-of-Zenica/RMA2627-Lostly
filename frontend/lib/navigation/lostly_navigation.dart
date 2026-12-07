@@ -1,46 +1,96 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 
-class LostlyNavigation extends StatelessWidget {
+/// Donja navigacija s brojem nepročitanih poruka.
+class LostlyNavigation extends StatefulWidget {
   const LostlyNavigation({
     super.key,
     required this.selectedIndex,
     required this.onDestinationSelected,
+    required this.apiService,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
+  final LostlyApiService apiService;
+
+  @override
+  State<LostlyNavigation> createState() => _LostlyNavigationState();
+}
+
+class _LostlyNavigationState extends State<LostlyNavigation> {
+  int? _unread;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _check());
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    // Provjerava samo ekran koji je trenutno vidljiv.
+    if (mounted && _unread != null && !ModalRoute.isCurrentOf(context)!) return;
+    try {
+      final unread = await widget.apiService.getUnreadCount();
+      if (!mounted) return;
+      if (_unread != null && unread > _unread!) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Imate novu poruku.')));
+      }
+      setState(() => _unread = unread);
+    } on LostlyApiException {
+      // Sljedeća provjera pokušava ponovo.
+    }
+  }
+
+  Widget _chatIcon(IconData icon) => Badge(
+    isLabelVisible: (_unread ?? 0) > 0,
+    label: Text('${_unread ?? 0}'),
+    backgroundColor: LostlyColors.lost,
+    child: Icon(icon),
+  );
 
   @override
   Widget build(BuildContext context) => NavigationBar(
-    selectedIndex: selectedIndex,
+    selectedIndex: widget.selectedIndex,
     height: 88,
-    indicatorColor: const Color(0xFFFFE49B),
+    indicatorColor: LostlyColors.signalSoft,
     labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-    onDestinationSelected: onDestinationSelected,
-    destinations: const [
-      NavigationDestination(
+    onDestinationSelected: widget.onDestinationSelected,
+    destinations: [
+      const NavigationDestination(
         icon: Icon(Icons.home_outlined),
         selectedIcon: Icon(Icons.home),
         label: 'Početna',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.map_outlined),
         selectedIcon: Icon(Icons.map),
         label: 'Mapa',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.groups_outlined),
         selectedIcon: Icon(Icons.groups),
         label: 'Zajednice',
       ),
       NavigationDestination(
-        icon: Icon(Icons.chat_bubble_outline),
-        selectedIcon: Icon(Icons.chat_bubble),
+        icon: _chatIcon(Icons.chat_bubble_outline),
+        selectedIcon: _chatIcon(Icons.chat_bubble),
         label: 'Poruke',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.person_outline, color: LostlyColors.graphite),
         selectedIcon: Icon(Icons.person, color: LostlyColors.graphite),
         label: 'Profil',

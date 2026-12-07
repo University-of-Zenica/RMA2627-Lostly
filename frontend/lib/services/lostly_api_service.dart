@@ -314,6 +314,11 @@ class LostlyApiService {
         .toList();
   }
 
+  Future<int> getUnreadCount() async {
+    final json = await _request('GET', '/conversations/unread');
+    return json['count'] as int? ?? 0;
+  }
+
   Future<ChatPreview> openChat(String matchId) async {
     final json = await _request(
       'POST',

@@ -101,6 +101,7 @@ class ApiRoutes {
       (request, id) =>
           _protected((request) => chatController.image(request, id))(request),
     );
+    router.get('/api/conversations/unread', _protected(chatController.unread));
     return router;
   }
 
