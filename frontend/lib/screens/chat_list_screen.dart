@@ -6,6 +6,7 @@ import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'chat_screen.dart';
 import 'profile_screen.dart';
 
 // Probni podaci dok se ne poveže backend (#45).
@@ -145,7 +146,11 @@ class _ChatListScreenState extends State<ChatListScreen> {
                   for (final chat in chats)
                     LostlyChatCard(
                       chat: chat,
-                      onTap: () => _showSoon('Razgovor'),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => ChatScreen(chat: chat),
+                        ),
+                      ),
                     ),
                 ],
               ),
