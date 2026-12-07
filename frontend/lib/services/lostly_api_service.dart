@@ -129,6 +129,15 @@ class LostlyApiService {
     return _acceptAuthentication(json);
   }
 
+  Future<String> forgotPassword(String email) async {
+    final json = await _request(
+      'POST',
+      '/auth/forgot-password',
+      body: {'email': email},
+    );
+    return json['message'] as String;
+  }
+
   Future<LostlyUser> updateProfile({
     required String name,
     required String? phone,

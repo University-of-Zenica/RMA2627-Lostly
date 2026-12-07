@@ -34,6 +34,9 @@ class ApiRoutes {
     router.get('/api/health', healthController.health);
     router.post('/api/auth/register', authController.register);
     router.post('/api/auth/login', authController.login);
+    router.post('/api/auth/forgot-password', authController.forgotPassword);
+    router.get('/api/auth/reset-password', authController.resetPasswordPage);
+    router.post('/api/auth/reset-password', authController.resetPassword);
     router.get('/api/categories', catalogController.categories);
     router.get('/api/groups', catalogController.groups);
     router.get('/api/reports', reportController.list);

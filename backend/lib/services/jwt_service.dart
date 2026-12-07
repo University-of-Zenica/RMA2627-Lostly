@@ -5,19 +5,28 @@ import 'package:crypto/crypto.dart';
 import '../models/user.dart';
 
 class JwtService {
-  JwtService(String secret, {DateTime Function()? clock})
-    : _secret = utf8.encode(secret),
-      _clock = clock ?? DateTime.now {
+  JwtService(
+    String secret, {
+    this.lifetime = const Duration(hours: 24),
+    DateTime Function()? clock,
+  }) : _secret = utf8.encode(secret),
+       _clock = clock ?? DateTime.now {
     if (_secret.length < 32) {
       throw ArgumentError('JWT_SECRET must contain at least 32 bytes.');
     }
   }
 
   static const _issuer = 'lostly';
-  static const _lifetime = Duration(hours: 24);
 
+  final Duration lifetime;
   final List<int> _secret;
   final DateTime Function() _clock;
+
+  JwtService forPasswordReset(String passwordHash) => JwtService(
+    utf8.decode(_secret) + passwordHash,
+    lifetime: const Duration(minutes: 15),
+    clock: _clock,
+  );
 
   String issue(User user) {
     final issuedAt = _clock().millisecondsSinceEpoch ~/ 1000;
@@ -26,7 +35,7 @@ class JwtService {
       'iss': _issuer,
       'sub': user.id,
       'iat': issuedAt,
-      'exp': issuedAt + _lifetime.inSeconds,
+      'exp': issuedAt + lifetime.inSeconds,
     });
     final unsignedToken = '$header.$payload';
     final signature = Hmac(sha256, _secret).convert(utf8.encode(unsignedToken));
@@ -57,7 +66,7 @@ class JwtService {
           !_isUuid(userId) ||
           issuedAt > now + 60 ||
           expiresAt <= now ||
-          expiresAt - issuedAt > _lifetime.inSeconds) {
+          expiresAt - issuedAt > lifetime.inSeconds) {
         return null;
       }
 

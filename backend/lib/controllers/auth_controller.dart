@@ -2,6 +2,7 @@ import 'package:shelf/shelf.dart';
 
 import '../services/auth_service.dart';
 import 'controller_helpers.dart';
+import 'reset_password_page.dart';
 
 class AuthController {
   AuthController(this._authService);
@@ -69,6 +70,50 @@ class AuthController {
       'user': user.toJson(),
       'token': _authService.issueToken(user),
     });
+  }
+
+  Future<Response> forgotPassword(Request request) async {
+    final body = await requestBody(request);
+    final email = stringValue(body?['email'])?.trim().toLowerCase();
+    if (email == null || !isValidEmail(email)) {
+      return jsonResponse(422, {'message': 'Unesite ispravnu email adresu.'});
+    }
+
+    await _authService.requestPasswordReset(email);
+    return jsonResponse(200, {
+      'message': 'Ako račun postoji, poslali smo vam link na email.',
+    });
+  }
+
+  Response resetPasswordPage(Request request) =>
+      htmlResponse(resetPasswordForm);
+
+  Future<Response> resetPassword(Request request) async {
+    // Email i token su u linku, a nova lozinka dolazi iz forme.
+    final link = request.url.queryParameters;
+    final form = Uri.splitQueryString(await request.readAsString());
+    final password = form['password'] ?? '';
+    if (password.length < 8 || password.length > 128) {
+      return htmlResponse(
+        '<p>Lozinka mora imati od 8 do 128 znakova.</p>$resetPasswordForm',
+        statusCode: 422,
+      );
+    }
+
+    final changed = await _authService.resetPassword(
+      email: link['email'] ?? '',
+      token: link['token'] ?? '',
+      newPassword: password,
+    );
+    if (!changed) {
+      return htmlResponse(
+        '<p>Link je istekao ili nije ispravan. Zatražite novi.</p>',
+        statusCode: 400,
+      );
+    }
+    return htmlResponse(
+      '<p>Lozinka je promijenjena. Prijavite se u aplikaciji.</p>',
+    );
   }
 
   Future<Response> updateProfile(Request request) async {

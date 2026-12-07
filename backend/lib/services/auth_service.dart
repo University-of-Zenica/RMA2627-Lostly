@@ -1,5 +1,7 @@
+import '../config/database_connection.dart';
 import '../models/user.dart';
 import '../repositories/auth_repository.dart';
+import 'email_service.dart';
 import 'jwt_service.dart';
 import 'password_hasher.dart';
 
@@ -8,6 +10,40 @@ class AuthService {
 
   final AuthRepository _repository;
   final JwtService _jwtService;
+  final _emailService = EmailService();
+
+  Future<void> requestPasswordReset(String email) async {
+    final credentials = await _repository.findActiveUserByEmail(email);
+    if (credentials == null) return;
+
+    final token = _jwtService
+        .forPasswordReset(credentials.passwordHash)
+        .issue(credentials.user);
+    final link = Uri.parse(
+      '${environmentValue('PUBLIC_URL', 'http://localhost:8080')}'
+      '/api/auth/reset-password',
+    ).replace(queryParameters: {'email': email, 'token': token});
+    await _emailService.sendPasswordReset(email, '$link');
+  }
+
+  Future<bool> resetPassword({
+    required String email,
+    required String token,
+    required String newPassword,
+  }) async {
+    final credentials = await _repository.findActiveUserByEmail(email);
+    if (credentials == null) return false;
+
+    final userId = _jwtService
+        .forPasswordReset(credentials.passwordHash)
+        .verify(token);
+    if (userId != credentials.user.id) return false;
+
+    return _repository.updatePassword(
+      credentials.user.id,
+      PasswordHasher.hash(newPassword),
+    );
+  }
 
   Future<User?> register({
     required String name,
