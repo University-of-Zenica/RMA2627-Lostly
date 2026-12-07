@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../components/lostly_avatar.dart';
 import '../components/lostly_message_bubble.dart';
@@ -49,13 +51,23 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _send() async {
-    final text = _controller.text.trim();
-    if (text.isEmpty || _isSending) return;
+  Future<void> _sendImage() async {
+    // Slika se smanji prije slanja.
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1280,
+      imageQuality: 70,
+    );
+    if (file != null) await _send(image: await file.readAsBytes());
+  }
+
+  Future<void> _send({Uint8List? image}) async {
+    final text = image == null ? _controller.text.trim() : '';
+    if ((text.isEmpty && image == null) || _isSending) return;
     setState(() => _isSending = true);
     try {
-      await widget.apiService.sendMessage(widget.chat.id, text);
-      _controller.clear();
+      await widget.apiService.sendMessage(widget.chat.id, text, image: image);
+      if (image == null) _controller.clear();
       await _load();
     } on LostlyApiException catch (error) {
       if (mounted) {
@@ -100,7 +112,15 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.all(16),
               children: [
                 for (final message in _messages.reversed)
-                  LostlyMessageBubble(message: message),
+                  LostlyMessageBubble(
+                    message: message,
+                    image: message.hasImage
+                        ? NetworkImage(
+                            widget.apiService.messageImageUrl(message.id),
+                            headers: widget.apiService.authHeaders,
+                          )
+                        : null,
+                  ),
               ],
             ),
           ),
@@ -108,6 +128,11 @@ class _ChatScreenState extends State<ChatScreen> {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
+                IconButton(
+                  tooltip: 'Pošalji sliku',
+                  onPressed: _sendImage,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                ),
                 Expanded(
                   child: TextField(
                     controller: _controller,

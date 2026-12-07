@@ -96,6 +96,11 @@ class ApiRoutes {
       (request, id) =>
           _protected((request) => chatController.send(request, id))(request),
     );
+    router.get(
+      '/api/messages/<id>/image',
+      (request, id) =>
+          _protected((request) => chatController.image(request, id))(request),
+    );
     return router;
   }
 

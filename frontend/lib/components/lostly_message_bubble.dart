@@ -5,9 +5,10 @@ import '../theme/colors.dart';
 
 /// Moje poruke su tamne i desno, tuđe bijele i lijevo.
 class LostlyMessageBubble extends StatelessWidget {
-  const LostlyMessageBubble({super.key, required this.message});
+  const LostlyMessageBubble({super.key, required this.message, this.image});
 
   final ChatMessage message;
+  final ImageProvider? image;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +27,17 @@ class LostlyMessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(message.text, style: TextStyle(color: color, fontSize: 15)),
+            if (image != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Image(
+                  image: image!,
+                  errorBuilder: (_, _, _) =>
+                      Icon(Icons.broken_image_outlined, color: color),
+                ),
+              ),
+            if (message.text.isNotEmpty)
+              Text(message.text, style: TextStyle(color: color, fontSize: 15)),
             Text(
               TimeOfDay.fromDateTime(message.sentAt).format(context),
               style: TextStyle(color: color.withAlpha(150), fontSize: 11),

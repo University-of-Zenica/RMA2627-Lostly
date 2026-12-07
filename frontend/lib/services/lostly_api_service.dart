@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -329,13 +330,24 @@ class LostlyApiService {
         .toList();
   }
 
-  Future<void> sendMessage(String chatId, String text) async {
+  Future<void> sendMessage(
+    String chatId,
+    String text, {
+    Uint8List? image,
+  }) async {
     await _request(
       'POST',
       '/conversations/$chatId/messages',
-      body: {'text': text},
+      body: {'text': text, if (image != null) 'image': base64Encode(image)},
     );
   }
+
+  String messageImageUrl(String messageId) =>
+      _uri('/messages/$messageId/image').toString();
+
+  Map<String, String> get authHeaders => {
+    if (_accessToken != null) 'authorization': 'Bearer $_accessToken',
+  };
 
   Uri _uri(String path, [Map<String, String> parameters = const {}]) =>
       _baseUri.replace(

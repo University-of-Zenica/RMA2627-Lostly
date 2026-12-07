@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:shelf/shelf.dart';
 
 import '../repositories/chat_repository.dart';
@@ -35,14 +38,38 @@ class ChatController {
     final userId = _userId(request);
     if (!await _canAccess(id, userId)) return _notFound();
 
-    final text = stringValue((await requestBody(request))?['text'])?.trim();
-    if (text == null || text.isEmpty || text.length > 2000) {
+    final body = await requestBody(request);
+    final text = stringValue(body?['text'])?.trim() ?? '';
+    final Uint8List? image;
+    try {
+      final encoded = stringValue(body?['image']);
+      image = encoded == null ? null : base64Decode(encoded);
+    } on FormatException {
+      return jsonResponse(422, {'message': 'Slika nije ispravna.'});
+    }
+    if ((text.isEmpty && image == null) || text.length > 2000) {
       return jsonResponse(422, {
         'message': 'Poruka mora imati od 1 do 2000 znakova.',
       });
     }
-    await _repository.send(id, userId, text);
+    if (image != null && image.length > 3 * 1024 * 1024) {
+      return jsonResponse(422, {'message': 'Slika smije imati najviše 3 MB.'});
+    }
+    await _repository.send(id, userId, text, image);
     return jsonResponse(201, {'sent': true});
+  }
+
+  Future<Response> image(Request request, String messageId) async {
+    final bytes = isUuid(messageId)
+        ? await _repository.image(messageId, _userId(request))
+        : null;
+    if (bytes == null) {
+      return jsonResponse(404, {'message': 'Slika nije pronađena.'});
+    }
+    return Response.ok(
+      bytes,
+      headers: {'content-type': 'application/octet-stream'},
+    );
   }
 
   String _userId(Request request) => request.context['userId']! as String;

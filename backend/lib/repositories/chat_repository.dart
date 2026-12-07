@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:postgres/postgres.dart';
 
 class ChatRepository {
@@ -26,7 +28,9 @@ class ChatRepository {
       'LEFT JOIN item_reports item ON item.report_id = '
       'COALESCE(c.related_item_id, m.found_report_id) '
       'LEFT JOIN pickup_requests pickup ON pickup.match_id = m.match_id '
-      'LEFT JOIN LATERAL (SELECT content, sent_at FROM messages '
+      'LEFT JOIN LATERAL (SELECT sent_at, '
+      'CASE WHEN content = \'\' THEN \'Fotografija\' ELSE content END '
+      'AS content FROM messages '
       'WHERE conversation_id = c.conversation_id '
       'ORDER BY sent_at DESC LIMIT 1) last ON TRUE '
       'WHERE (\$2::uuid IS NULL OR c.conversation_id = \$2::uuid) '
@@ -108,7 +112,8 @@ class ChatRepository {
       parameters: [conversationId, userId],
     );
     final result = await _database.execute(
-      'SELECT message_id, content, sender_id, sent_at FROM messages '
+      'SELECT message_id, content, sender_id, sent_at, image IS NOT NULL '
+      'FROM messages '
       'WHERE conversation_id = \$1 ORDER BY sent_at',
       parameters: [conversationId],
     );
@@ -119,16 +124,38 @@ class ChatRepository {
             'text': row[1],
             'isMine': row[2].toString() == userId,
             'sentAt': (row[3] as DateTime).toIso8601String(),
+            'hasImage': row[4],
           },
         )
         .toList();
   }
 
-  Future<void> send(String conversationId, String userId, String text) async {
+  Future<void> send(
+    String conversationId,
+    String userId,
+    String text,
+    Uint8List? image,
+  ) async {
     await _database.execute(
-      'INSERT INTO messages (conversation_id, sender_id, content) '
-      'VALUES (\$1, \$2, \$3)',
-      parameters: [conversationId, userId, text],
+      'INSERT INTO messages (conversation_id, sender_id, content, image) '
+      'VALUES (\$1, \$2, \$3, \$4)',
+      parameters: [
+        conversationId,
+        userId,
+        text,
+        TypedValue(Type.byteArray, image),
+      ],
     );
+  }
+
+  /// Slika poruke, samo za učesnike razgovora.
+  Future<Uint8List?> image(String messageId, String userId) async {
+    final result = await _database.execute(
+      'SELECT m.image FROM messages m '
+      'JOIN conversation_members c ON c.conversation_id = m.conversation_id '
+      'WHERE m.message_id = \$1 AND c.user_id = \$2',
+      parameters: [messageId, userId],
+    );
+    return result.isEmpty ? null : result.first[0] as Uint8List?;
   }
 }
