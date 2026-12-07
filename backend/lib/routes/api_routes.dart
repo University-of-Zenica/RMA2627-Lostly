@@ -6,6 +6,7 @@ import '../controllers/catalog_controller.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/health_controller.dart';
 import '../controllers/match_controller.dart';
+import '../controllers/notification_controller.dart';
 import '../controllers/report_controller.dart';
 import '../controllers/user_settings_controller.dart';
 import '../middleware/auth_middleware.dart';
@@ -18,6 +19,7 @@ class ApiRoutes {
     required this.catalogController,
     required this.reportController,
     required this.matchController,
+    required this.notificationController,
     required this.userSettingsController,
     required this.chatController,
     required this.jwtService,
@@ -28,6 +30,7 @@ class ApiRoutes {
   final CatalogController catalogController;
   final ReportController reportController;
   final MatchController matchController;
+  final NotificationController notificationController;
   final UserSettingsController userSettingsController;
   final ChatController chatController;
   final JwtService jwtService;
@@ -47,6 +50,14 @@ class ApiRoutes {
     router.get('/api/users/me/reports', _protected(reportController.mine));
     router.get('/api/users/me/summary', _protected(reportController.summary));
     router.get(
+      '/api/users/me/notifications',
+      _protected(notificationController.list),
+    );
+    router.patch(
+      '/api/users/me/notifications',
+      _protected(notificationController.markRead),
+    );
+    router.get(
       '/api/users/me/settings',
       _protected(userSettingsController.get),
     );
@@ -57,6 +68,7 @@ class ApiRoutes {
       )(request),
     );
     router.patch('/api/users/me', _protected(authController.updateProfile));
+    router.delete('/api/users/me', _protected(authController.deleteAccount));
     router.patch(
       '/api/users/me/password',
       _protected(authController.changePassword),
@@ -105,6 +117,7 @@ class ApiRoutes {
     return router;
   }
 
-  Handler _protected(Handler handler) =>
-      Pipeline().addMiddleware(authMiddleware(jwtService)).addHandler(handler);
+  Handler _protected(Handler handler) => Pipeline()
+      .addMiddleware(authMiddleware(jwtService, authController.isActive))
+      .addHandler(handler);
 }

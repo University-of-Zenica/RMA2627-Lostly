@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../components/profile_surface.dart';
 import '../models/lostly_settings.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
@@ -44,6 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required T current,
     required List<(T, String, String)> options,
     required LostlySettings Function(LostlySettings, T) update,
+    required LostlySettings settings,
   }) async {
     final selected = await showModalBottomSheet<T>(
       context: context,
@@ -66,7 +68,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             for (final (value, label, subtitle) in options)
               ListTile(
                 title: Text(label),
-                subtitle: Text(subtitle),
+                subtitle: subtitle.isEmpty ? null : Text(subtitle),
                 trailing: value == current
                     ? const Icon(Icons.check, color: LostlyColors.found)
                     : null,
@@ -77,9 +79,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
       ),
     );
-    final settings = _settings;
-    if (selected != null && settings != null) {
+    if (selected != null && mounted && !_saving) {
       await _update(update(settings, selected));
+    }
+  }
+
+  Future<void> _deleteAccount() async {
+    final password = await showDialog<String>(
+      context: context,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
+    if (password == null || !mounted) return;
+    setState(() => _loggingOut = true);
+    try {
+      await widget.apiService.deleteAccount(password);
+      if (!mounted) return;
+      Navigator.of(context).pushAndRemoveUntil<void>(
+        MaterialPageRoute<void>(builder: (_) => const WelcomeScreen()),
+        (_) => false,
+      );
+    } on LostlyApiException catch (error) {
+      if (mounted) _message(error.message);
+    } finally {
+      if (mounted) setState(() => _loggingOut = false);
     }
   }
 
@@ -124,14 +146,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: LostlyColors.canvas,
-    appBar: AppBar(
-      leading: const BackButton(),
-      title: const Text(
-        'Postavke',
-        style: TextStyle(fontWeight: FontWeight.w700),
-      ),
-    ),
+    backgroundColor: profileCanvas,
+    appBar: profileAppBar('Postavke'),
     body: FutureBuilder<LostlySettings>(
       future: _settingsFuture,
       builder: (context, snapshot) {
@@ -201,15 +217,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   subtitle: settings.locationMode == 'while_using'
                       ? 'Dok koristim aplikaciju'
                       : 'Nikad',
-                  onTap: () => _choose<String>(
-                    title: 'Korištenje lokacije',
-                    current: settings.locationMode,
-                    options: const [
-                      ('while_using', 'Dok koristim aplikaciju', ''),
-                      ('never', 'Nikad', ''),
-                    ],
-                    update: (value, mode) => value.copyWith(locationMode: mode),
-                  ),
+                  onTap: _saving
+                      ? null
+                      : () => _choose<String>(
+                          settings: settings,
+                          title: 'Korištenje lokacije',
+                          current: settings.locationMode,
+                          options: const [
+                            ('while_using', 'Dok koristim aplikaciju', ''),
+                            ('never', 'Nikad', ''),
+                          ],
+                          update: (value, mode) =>
+                              value.copyWith(locationMode: mode),
+                        ),
                 ),
                 _SettingsLink(
                   icon: Icons.brightness_6_outlined,
@@ -219,31 +239,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'dark' => 'Tamna',
                     _ => 'Kao na sistemu',
                   },
-                  onTap: () => _choose<String>(
-                    title: 'Tema',
-                    current: settings.themeMode,
-                    options: const [
-                      ('system', 'Kao na sistemu', ''),
-                      ('light', 'Svijetla', ''),
-                      ('dark', 'Tamna', ''),
-                    ],
-                    update: (value, mode) => value.copyWith(themeMode: mode),
-                  ),
+                  onTap: _saving
+                      ? null
+                      : () => _choose<String>(
+                          settings: settings,
+                          title: 'Tema',
+                          current: settings.themeMode,
+                          options: const [
+                            ('system', 'Kao na sistemu', ''),
+                            ('light', 'Svijetla', ''),
+                            ('dark', 'Tamna', ''),
+                          ],
+                          update: (value, mode) =>
+                              value.copyWith(themeMode: mode),
+                        ),
                 ),
                 _SettingsLink(
                   icon: Icons.language,
                   title: 'Jezik',
                   subtitle: settings.language == 'bs' ? 'Bosanski' : 'English',
-                  onTap: () => _choose<String>(
-                    title: 'Jezik',
-                    current: settings.language,
-                    options: const [
-                      ('bs', 'Bosanski', ''),
-                      ('en', 'English', ''),
-                    ],
-                    update: (value, language) =>
-                        value.copyWith(language: language),
-                  ),
+                  onTap: _saving
+                      ? null
+                      : () => _choose<String>(
+                          settings: settings,
+                          title: 'Jezik',
+                          current: settings.language,
+                          options: const [
+                            ('bs', 'Bosanski', ''),
+                            ('en', 'English', ''),
+                          ],
+                          update: (value, language) =>
+                              value.copyWith(language: language),
+                        ),
                 ),
               ],
             ),
@@ -263,6 +290,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       : null,
                   onTap: _loggingOut ? null : _logout,
                 ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: Color(0xFFA82A13),
+                  ),
+                  title: const Text(
+                    'Obriši račun',
+                    style: TextStyle(color: Color(0xFFA82A13)),
+                  ),
+                  onTap: _loggingOut ? null : _deleteAccount,
+                ),
               ],
             ),
             const SizedBox(height: 24),
@@ -279,6 +317,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
   );
 }
 
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Obrisati račun?'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text(
+          'Račun će biti trajno uklonjen i aktivne prijave će se zatvoriti.',
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'Trenutna lozinka'),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Odustani'),
+      ),
+      FilledButton(
+        onPressed: _password.text.isEmpty
+            ? null
+            : () => Navigator.pop(context, _password.text),
+        child: const Text('Obriši račun'),
+      ),
+    ],
+  );
+}
+
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.title);
 
@@ -290,8 +377,8 @@ class _SectionLabel extends StatelessWidget {
     child: Text(
       title,
       style: const TextStyle(
-        color: Color(0xFF555B61),
-        fontSize: 16,
+        color: profileMuted,
+        fontSize: 14,
         fontWeight: FontWeight.w700,
       ),
     ),
@@ -304,28 +391,29 @@ class _SettingsCard extends StatelessWidget {
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Container(
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(22),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x10000000),
-          blurRadius: 8,
-          offset: Offset(0, 3),
+  Widget build(BuildContext context) => ProfileSurface(
+    child: ListTileTheme(
+      data: const ListTileThemeData(
+        minTileHeight: 56,
+        contentPadding: EdgeInsets.symmetric(horizontal: 16),
+        horizontalTitleGap: 14,
+        titleTextStyle: TextStyle(
+          fontFamily: 'Barlow',
+          fontSize: 16,
+          color: LostlyColors.graphite,
         ),
-      ],
-    ),
-    child: Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
+        subtitleTextStyle: TextStyle(
+          fontFamily: 'Barlow',
+          fontSize: 13,
+          color: LostlyColors.mutedText,
+        ),
+      ),
       child: Column(
         children: [
           for (var index = 0; index < children.length; index++) ...[
             children[index],
             if (index < children.length - 1)
-              const Divider(height: 1, indent: 64),
+              const Divider(height: 1, indent: 16, color: profileDivider),
           ],
         ],
       ),
@@ -377,7 +465,7 @@ class _SettingsLink extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => ListTile(

@@ -12,11 +12,13 @@ class LostlyNavigation extends StatefulWidget {
     required this.selectedIndex,
     required this.onDestinationSelected,
     required this.apiService,
+    this.unreadMessages = 0,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
   final LostlyApiService apiService;
+  final int unreadMessages;
 
   @override
   State<LostlyNavigation> createState() => _LostlyNavigationState();
@@ -41,7 +43,9 @@ class _LostlyNavigationState extends State<LostlyNavigation> {
 
   Future<void> _check() async {
     // Provjerava samo ekran koji je trenutno vidljiv.
-    if (mounted && _unread != null && !ModalRoute.isCurrentOf(context)!) return;
+    if (mounted && _unread != null && ModalRoute.isCurrentOf(context) == false) {
+      return;
+    }
     try {
       final unread = await widget.apiService.getUnreadCount();
       if (!mounted) return;
@@ -56,8 +60,8 @@ class _LostlyNavigationState extends State<LostlyNavigation> {
   }
 
   Widget _chatIcon(IconData icon) => Badge(
-    isLabelVisible: (_unread ?? 0) > 0,
-    label: Text('${_unread ?? 0}'),
+    isLabelVisible: (_unread ?? widget.unreadMessages) > 0,
+    label: Text('${_unread ?? widget.unreadMessages}'),
     backgroundColor: LostlyColors.lost,
     child: Icon(icon),
   );
@@ -65,7 +69,8 @@ class _LostlyNavigationState extends State<LostlyNavigation> {
   @override
   Widget build(BuildContext context) => NavigationBar(
     selectedIndex: widget.selectedIndex,
-    height: 88,
+    height: 72,
+    backgroundColor: Colors.white,
     indicatorColor: LostlyColors.signalSoft,
     labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
     onDestinationSelected: widget.onDestinationSelected,

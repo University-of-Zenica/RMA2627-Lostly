@@ -1,5 +1,10 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
+import 'dart:ui' as ui;
 
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../components/profile_surface.dart';
 import '../models/lostly_user.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
@@ -25,6 +30,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     text: widget.user.phone ?? '',
   );
   late String? _city = widget.user.city;
+  String? _avatar;
+  bool _picking = false;
   bool _saving = false;
 
   static const _cities = [
@@ -59,12 +66,55 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ? null
             : _phoneController.text.trim(),
         city: _city,
+        avatar: _avatar,
       );
       if (mounted) Navigator.of(context).pop(user);
     } on LostlyApiException catch (error) {
       if (mounted) _showMessage(error.message);
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _pickAvatar() async {
+    setState(() => _picking = true);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 85,
+      );
+      if (file == null || !mounted) return;
+      if (await file.length() > 10 * 1024 * 1024) {
+        if (mounted) _showMessage('Odaberite manju fotografiju.');
+        return;
+      }
+      final codec = await ui.instantiateImageCodec(
+        await file.readAsBytes(),
+        targetWidth: 192,
+        targetHeight: 192,
+        allowUpscaling: false,
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          final bytes = await frame.image.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
+          if (bytes != null && mounted) {
+            setState(() => _avatar = base64Encode(bytes.buffer.asUint8List()));
+          }
+        } finally {
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } on Exception {
+      if (mounted) _showMessage('Fotografija se ne može otvoriti.');
+    } finally {
+      if (mounted) setState(() => _picking = false);
     }
   }
 
@@ -75,14 +125,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: LostlyColors.canvas,
-    appBar: AppBar(
-      leading: const BackButton(),
-      title: const Text(
-        'Uredi profil',
-        style: TextStyle(fontWeight: FontWeight.w700),
-      ),
-    ),
+    backgroundColor: profileCanvas,
+    appBar: profileAppBar('Uredi profil'),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -92,33 +136,27 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                CircleAvatar(
-                  radius: 48,
-                  backgroundColor: const Color(0xFFEAD8B5),
-                  child: Text(
-                    _initials(widget.user.name),
-                    style: const TextStyle(
-                      color: Color(0xFF684A12),
-                      fontSize: 30,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                ProfileAvatar(
+                  name: widget.user.name,
+                  image: profileAvatarImage(_avatar ?? widget.user.avatar),
                 ),
                 Positioned(
                   right: -8,
                   bottom: -4,
                   child: CircleAvatar(
-                    radius: 25,
-                    backgroundColor: LostlyColors.graphite,
-                    child: IconButton(
-                      tooltip: 'Promijeni fotografiju',
-                      onPressed: () => _showMessage(
-                        'Promjena fotografije profila trenutno nije dostupna.',
-                      ),
-                      icon: const Icon(
-                        Icons.camera_alt_outlined,
-                        color: Colors.white,
-                        size: 22,
+                    radius: 23,
+                    backgroundColor: profileCanvas,
+                    child: CircleAvatar(
+                      radius: 20,
+                      backgroundColor: LostlyColors.graphite,
+                      child: IconButton(
+                        tooltip: 'Promijeni fotografiju',
+                        onPressed: _saving || _picking ? null : _pickAvatar,
+                        icon: const Icon(
+                          Icons.camera_alt_outlined,
+                          color: Colors.white,
+                          size: 22,
+                        ),
                       ),
                     ),
                   ),
@@ -127,37 +165,70 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ),
           ),
           const SizedBox(height: 32),
-          _FieldLabel('Ime i prezime'),
+          const _FieldLabel('Ime i prezime'),
           TextField(
             controller: _nameController,
+            style: const TextStyle(fontSize: 16),
             maxLength: 100,
-            decoration: const InputDecoration(counterText: ''),
+            decoration: _field(counterText: ''),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           const Text(
             'Drugi vide samo vaše ime.',
             style: TextStyle(color: LostlyColors.mutedText, fontSize: 14),
           ),
           const SizedBox(height: 20),
           const _FieldLabel('Email'),
-          TextFormField(
-            readOnly: true,
-            initialValue: widget.user.email,
-            decoration: const InputDecoration(
-              filled: true,
-              fillColor: Color(0xFFF4F5F6),
+          InputDecorator(
+            decoration: _field(fillColor: const Color(0xFFF2F3F4)),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.user.email,
+                    style: const TextStyle(fontSize: 16),
+                  ),
+                ),
+                if (widget.user.emailVerified)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: profileMint,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.verified_outlined,
+                          size: 15,
+                          color: profileMuted,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          'Potvrđen',
+                          style: TextStyle(
+                            color: Color(0xFF085B47),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 20),
           const _FieldLabel('Telefon (opcionalno)'),
           TextField(
             controller: _phoneController,
+            style: const TextStyle(fontSize: 16),
             keyboardType: TextInputType.phone,
             maxLength: 30,
-            decoration: const InputDecoration(
-              hintText: '+387 61 234 567',
-              counterText: '',
-            ),
+            decoration: _field(hintText: '+387 61 234 567', counterText: ''),
           ),
           const SizedBox(height: 4),
           const Text(
@@ -167,8 +238,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           const SizedBox(height: 20),
           const _FieldLabel('Grad'),
           DropdownButtonFormField<String>(
-            initialValue: _cities.contains(_city) ? _city : null,
-            decoration: const InputDecoration(hintText: 'Odaberite grad'),
+            initialValue: _city,
+            isExpanded: true,
+            style: const TextStyle(
+              fontSize: 16,
+              color: LostlyColors.graphite,
+              fontFamily: 'Barlow',
+            ),
+            decoration: _field(hintText: 'Odaberite grad'),
             items: [
               for (final city in _cities)
                 DropdownMenuItem(value: city, child: Text(city)),
@@ -177,7 +254,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
             ],
             onChanged: (city) => setState(() => _city = city),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 32),
           _ProfileAction(
             icon: Icons.key_outlined,
             label: 'Promijeni lozinku',
@@ -197,14 +274,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           SizedBox(
             height: 58,
             child: FilledButton(
-              onPressed: _saving ? null : _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: LostlyColors.signal,
-                foregroundColor: LostlyColors.graphite,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
+              onPressed: _saving || _picking ? null : _save,
+              style: profileButtonStyle(background: LostlyColors.signal),
               child: _saving
                   ? const SizedBox(
                       width: 22,
@@ -257,9 +328,7 @@ class _ProfileAction extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.white,
-    borderRadius: BorderRadius.circular(20),
+  Widget build(BuildContext context) => ProfileSurface(
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
@@ -278,10 +347,22 @@ class _ProfileAction extends StatelessWidget {
   );
 }
 
-String _initials(String name) => name
-    .trim()
-    .split(RegExp(r'\s+'))
-    .take(2)
-    .map((word) => word.isEmpty ? '' : word[0])
-    .join()
-    .toUpperCase();
+InputDecoration _field({
+  Color fillColor = Colors.white,
+  String? hintText,
+  String? counterText,
+}) => InputDecoration(
+  filled: true,
+  fillColor: fillColor,
+  hintText: hintText,
+  counterText: counterText,
+  contentPadding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
+  enabledBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(14),
+    borderSide: const BorderSide(color: Color(0xFFCDD2D6)),
+  ),
+  focusedBorder: OutlineInputBorder(
+    borderRadius: BorderRadius.circular(14),
+    borderSide: const BorderSide(color: LostlyColors.graphite, width: 2),
+  ),
+);

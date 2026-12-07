@@ -7,6 +7,7 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_list_screen.dart';
 import 'profile_screen.dart';
+import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.user, this.apiService});
@@ -148,8 +149,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Nemate novih obavijesti.')),
+                    tooltip: 'Obavijesti',
+                    onPressed: () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NotificationsScreen(apiService: _api),
+                      ),
                     ),
                     icon: const Icon(Icons.notifications_none),
                   ),

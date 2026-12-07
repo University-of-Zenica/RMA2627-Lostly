@@ -12,6 +12,9 @@ class ItemReport {
     required this.photoUrl,
     this.status = 'OPEN',
     this.closedReason,
+    this.matchCount = 0,
+    this.requestStatus,
+    this.privateDetail,
   });
 
   final String id;
@@ -26,6 +29,17 @@ class ItemReport {
   final String? photoUrl;
   final String status;
   final String? closedReason;
+  final int matchCount;
+  final String? requestStatus;
+  final String? privateDetail;
+
+  String get code {
+    final compact = id.replaceAll('-', '');
+    final short = compact.length > 4
+        ? compact.substring(compact.length - 4)
+        : compact;
+    return '${isFound ? 'PRN' : 'IZG'}-${short.toUpperCase()}';
+  }
 
   bool get isFound => type == 'FOUND';
   bool get isClosed => status == 'CLOSED';
@@ -34,6 +48,7 @@ class ItemReport {
     String? title,
     String? description,
     String? location,
+    String? privateDetail,
     bool clearDescription = false,
     bool clearLocation = false,
   }) => ItemReport(
@@ -49,6 +64,11 @@ class ItemReport {
     photoUrl: photoUrl,
     status: status,
     closedReason: closedReason,
+    matchCount: matchCount,
+    requestStatus: requestStatus,
+    privateDetail: privateDetail == ''
+        ? null
+        : privateDetail ?? this.privateDetail,
   );
 
   factory ItemReport.fromJson(Map<String, dynamic> json) => ItemReport(
@@ -64,5 +84,8 @@ class ItemReport {
     photoUrl: json['photoUrl'] as String?,
     status: json['status'] as String? ?? 'OPEN',
     closedReason: json['closedReason'] as String?,
+    matchCount: json['matchCount'] as int? ?? 0,
+    requestStatus: json['requestStatus'] as String?,
+    privateDetail: json['privateDetail'] as String?,
   );
 }

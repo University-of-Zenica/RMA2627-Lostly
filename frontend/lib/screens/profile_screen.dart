@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../components/profile_surface.dart';
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
@@ -67,19 +68,53 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _openReport(ItemReport report) async {
-    final closed = await Navigator.of(context).push<bool>(
+  Future<void> _showProfileList(String title, List<String> entries) =>
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(
+                title: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (entries.isEmpty) const ListTile(title: Text('Nema unosa.')),
+              for (final entry in entries) ListTile(title: Text(entry)),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _openChats() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ChatListScreen(user: _user, apiService: widget.apiService),
+      ),
+    );
+    if (mounted) _reload();
+  }
+
+  Future<void> _openReport(ItemReport report) async {
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) =>
             MyReportScreen(report: report, apiService: widget.apiService),
       ),
     );
-    if (closed == true && mounted) _reload();
+    if (mounted) _reload();
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: LostlyColors.canvas,
+    backgroundColor: profileCanvas,
     body: SafeArea(
       child: RefreshIndicator(
         onRefresh: () async {
@@ -87,13 +122,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
           setState(() {
             _profile = next;
           });
-          await next;
+          try {
+            await next;
+          } on LostlyApiException {
+            // The FutureBuilder displays the retry action.
+          }
         },
         child: FutureBuilder<_ProfileData>(
           future: _profile,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.all(24),
                 children: [
                   const SizedBox(height: 180),
@@ -117,6 +157,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 .where((report) => report.isClosed == _showClosed)
                 .toList();
             return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               children: [
                 Align(
@@ -129,17 +170,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 Row(
                   children: [
-                    CircleAvatar(
-                      radius: 44,
-                      backgroundColor: const Color(0xFFEAD8B5),
-                      child: Text(
-                        _initials(_user.name),
-                        style: const TextStyle(
-                          color: Color(0xFF684A12),
-                          fontSize: 28,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    ProfileAvatar(
+                      name: _user.name,
+                      image: profileAvatarImage(_user.avatar),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -159,7 +192,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ),
                           const SizedBox(height: 5),
                           Text(
-                            'Sarajevo, članica od ${(_user.createdAt ?? DateTime.now()).year}.',
+                            [
+                              ?_user.city,
+                              if (_user.createdAt case final date?)
+                                'članstvo od ${date.year}.',
+                            ].join(', '),
                             style: const TextStyle(
                               color: LostlyColors.mutedText,
                               fontSize: 15,
@@ -184,7 +221,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -208,18 +245,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 Row(
                   children: [
                     Expanded(
+                      flex: 5,
                       child: _SummaryCard(
                         icon: Icons.groups,
                         label: 'Zajednice',
                         value: data.summary.communities,
+                        onTap: () => _showProfileList(
+                          'Zajednice',
+                          data.summary.communityNames,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
+                      flex: 7,
                       child: _SummaryCard(
                         icon: Icons.shield_outlined,
                         label: 'Sigurnosne prijave',
                         value: data.summary.incidents,
+                        onTap: () => _showProfileList(
+                          'Sigurnosne prijave',
+                          data.summary.incidentTitles,
+                        ),
                       ),
                     ),
                   ],
@@ -276,31 +323,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       ),
     ),
-    bottomNavigationBar: LostlyNavigation(
-      apiService: widget.apiService,
-      selectedIndex: 4,
-      onDestinationSelected: (index) {
-        if (index == 0) {
-          Navigator.of(context).popUntil(
-            (route) => route.settings.name == '/home' || route.isFirst,
-          );
-        } else if (index == 3) {
-          Navigator.of(context).push<void>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  ChatListScreen(user: _user, apiService: widget.apiService),
-            ),
-          );
-        } else if (index != 4) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                '${const ['Početna', 'Mapa', 'Zajednice', 'Poruke'][index]} uskoro stiže.',
-              ),
-            ),
-          );
-        }
-      },
+    bottomNavigationBar: FutureBuilder<_ProfileData>(
+      future: _profile,
+      builder: (context, snapshot) => LostlyNavigation(
+        apiService: widget.apiService,
+        selectedIndex: 4,
+        unreadMessages: snapshot.data?.summary.unreadMessages ?? 0,
+        onDestinationSelected: (index) {
+          if (index == 0) {
+            Navigator.of(context).popUntil(
+              (route) => route.settings.name == '/home' || route.isFirst,
+            );
+          } else if (index == 2) {
+            _showProfileList(
+              'Zajednice',
+              snapshot.data?.summary.communityNames ?? const [],
+            );
+          } else if (index == 3) {
+            _openChats();
+          } else if (index == 1) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text('Mapa uskoro stiže.')));
+          }
+        },
+      ),
     ),
   );
 }
@@ -353,41 +399,41 @@ class _SummaryCard extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.value,
+    required this.onTap,
   });
 
   final IconData icon;
   final String label;
   final int value;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-    height: 62,
-    padding: const EdgeInsets.symmetric(horizontal: 12),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(20),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x10000000),
-          blurRadius: 8,
-          offset: Offset(0, 3),
+  Widget build(BuildContext context) => ProfileSurface(
+    radius: 14,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 23),
+            const SizedBox(width: 8),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '$label $value',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, size: 23),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Text(
-            '$label $value',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }
@@ -445,9 +491,7 @@ class _ProfileReportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = report.isFound ? LostlyColors.found : LostlyColors.lost;
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(22),
+    return ProfileSurface(
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(22),
@@ -458,13 +502,18 @@ class _ProfileReportCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const _TicketHole(),
+                  const SizedBox(width: 9),
                   _ItemIcon(report: report, size: 56),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 3,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             _StatusTag(
                               label: report.isFound
@@ -472,7 +521,6 @@ class _ProfileReportCard extends StatelessWidget {
                                   : 'IZGUBLJENO',
                               color: color,
                             ),
-                            const Spacer(),
                             Text(
                               _dateLabel(report.createdAt),
                               style: const TextStyle(
@@ -496,34 +544,67 @@ class _ProfileReportCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Divider(height: 1, color: Color(0xFFD9DEE1)),
-              ),
-              Row(
-                children: [
-                  _Barcode(),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '${report.isFound ? 'PRN' : 'IZG'}-${report.id.substring(0, 4).toUpperCase()}',
-                      style: const TextStyle(
-                        color: LostlyColors.mutedText,
-                        fontWeight: FontWeight.w700,
+              const _TicketDivider(),
+              Padding(
+                padding: const EdgeInsets.only(left: 20),
+                child: Row(
+                  children: [
+                    _Barcode(),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        report.code,
+                        style: const TextStyle(
+                          fontFamily: 'Barlow Condensed',
+                          color: profileMuted,
+                          fontSize: 15,
+                          letterSpacing: .8,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  Text(
-                    report.isClosed
-                        ? _closedLabel(report.closedReason)
-                        : 'Otvorena',
-                    style: const TextStyle(color: LostlyColors.mutedText),
-                  ),
-                  const Icon(
-                    Icons.chevron_right,
-                    color: LostlyColors.mutedText,
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Flexible(
+                      flex: 3,
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (report.isClosed)
+                            _StatusTag(
+                              label: _closedLabel(report.closedReason)
+                                  .toUpperCase(),
+                              color: profileMint,
+                              foreground: LostlyColors.found,
+                            )
+                          else if (report.matchCount == 0)
+                            const Text(
+                              'Bez poklapanja',
+                              style: TextStyle(
+                                color: LostlyColors.mutedText,
+                                fontSize: 12,
+                              ),
+                            )
+                          else ...[
+                            _StatusTag(
+                              label: '${report.matchCount}',
+                              icon: Icons.join_inner,
+                              color: const Color(0xFFFFE49B),
+                              foreground: LostlyColors.graphite,
+                            ),
+                            if (report.requestStatus case final status?)
+                              _StatusTag(
+                                label: _requestLabel(status),
+                                color: const Color(0xFFFFE49B),
+                                foreground: const Color(0xFF594300),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -549,10 +630,21 @@ class MyReportScreen extends StatefulWidget {
 
 class _MyReportScreenState extends State<MyReportScreen> {
   late ItemReport _report = widget.report;
-  late Future<List<ReportMatch>> _matches = widget.apiService.getReportMatches(
-    widget.report.id,
-  );
+  late Future<List<ReportMatch>> _matches = _loadMatches();
+  ReportMatch? _returnMatch;
   bool _isSubmitting = false;
+
+  Future<List<ReportMatch>> _loadMatches() async {
+    final matches = await widget.apiService.getReportMatches(_report.id);
+    _returnMatch = matches
+        .where(
+          (match) =>
+              match.requestStatus == 'PENDING' ||
+              match.requestStatus == 'ACCEPTED',
+        )
+        .firstOrNull;
+    return matches;
+  }
 
   Future<void> _editReport() async {
     final edited = await showModalBottomSheet<ItemReport>(
@@ -566,12 +658,20 @@ class _MyReportScreenState extends State<MyReportScreen> {
   }
 
   Future<void> _closeReport() async {
+    final returnMatch = _returnMatch;
     final reason = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _CloseReportSheet(report: _report),
+      builder: (_) => _CloseReportSheet(
+        report: _report,
+        returnRecipient: returnMatch == null
+            ? null
+            : _report.isFound
+            ? returnMatch.requester
+            : returnMatch.reporter,
+      ),
     );
     if (reason == null || !mounted) return;
     setState(() => _isSubmitting = true);
@@ -602,7 +702,7 @@ class _MyReportScreenState extends State<MyReportScreen> {
   }
 
   void _retryMatches() {
-    final next = widget.apiService.getReportMatches(_report.id);
+    final next = _loadMatches();
     setState(() {
       _matches = next;
     });
@@ -637,10 +737,7 @@ class _MyReportScreenState extends State<MyReportScreen> {
     title: _report.isClosed
         ? _closedLabel(_report.closedReason)
         : 'Preuzimanje',
-    subtitle: _report.isClosed
-        ? 'Prijava je zatvorena'
-        : 'Slijedi dogovor o preuzimanju',
-    current: !_report.isClosed,
+    subtitle: _report.isClosed ? 'Prijava je zatvorena' : null,
     complete: _report.isClosed,
     last: true,
   );
@@ -652,32 +749,22 @@ class _MyReportScreenState extends State<MyReportScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: LostlyColors.canvas,
+    backgroundColor: profileCanvas,
+    appBar: profileAppBar(
+      'Moja prijava',
+      actions: [
+        if (!_report.isClosed)
+          IconButton(
+            tooltip: 'Uredi prijavu',
+            onPressed: _isSubmitting ? null : _editReport,
+            icon: const Icon(Icons.edit_outlined),
+          ),
+        const SizedBox(width: 8),
+      ],
+    ),
     body: SafeArea(
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.arrow_back),
-                ),
-                const Expanded(
-                  child: Text(
-                    'Moja prijava',
-                    style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Uredi prijavu',
-                  onPressed: _isSubmitting ? null : _editReport,
-                  icon: const Icon(Icons.edit_outlined),
-                ),
-              ],
-            ),
-          ),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -696,7 +783,7 @@ class _MyReportScreenState extends State<MyReportScreen> {
                 _TimelineStep(
                   icon: Icons.check,
                   title: 'Objavljeno',
-                  subtitle: _dateLabel(_report.createdAt),
+                  subtitle: _dateTimeLabel(context, _report.createdAt),
                   complete: true,
                 ),
                 FutureBuilder<List<ReportMatch>>(
@@ -743,6 +830,9 @@ class _MyReportScreenState extends State<MyReportScreen> {
                       );
                     }
                     final best = matches.first;
+                    final requested = matches
+                        .where((match) => match.requestStatus != null)
+                        .firstOrNull;
                     return Column(
                       children: [
                         _TimelineStep(
@@ -757,13 +847,15 @@ class _MyReportScreenState extends State<MyReportScreen> {
                           complete: true,
                           onTap: () => _showMatches(matches),
                         ),
-                        if (best.requestStatus != null)
+                        if (requested != null)
                           _TimelineStep(
                             icon: Icons.check,
                             title:
-                                'Zahtjev poslan${best.requester == null ? '' : ' ${best.requester}'}',
-                            subtitle: _pickupStatus(best.requestStatus),
-                            complete: true,
+                                '${_requestLabel(requested.requestStatus!)} · ${requested.reporter}',
+                            subtitle: _pickupStatus(requested.requestStatus),
+                            current: !_report.isClosed,
+                            complete: _report.isClosed,
+                            onTap: () => _showMatches([requested]),
                           ),
                         _pickupStep(),
                       ],
@@ -791,13 +883,9 @@ class _MyReportScreenState extends State<MyReportScreen> {
                     width: double.infinity,
                     child: FilledButton(
                       onPressed: _isSubmitting ? null : _closeReport,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: LostlyColors.graphite,
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(56),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                        ),
+                      style: profileButtonStyle(
+                        background: LostlyColors.graphite,
+                        foreground: Colors.white,
                       ),
                       child: _isSubmitting
                           ? const SizedBox(
@@ -840,108 +928,138 @@ class _ReportDetailCard extends StatelessWidget {
   final ItemReport report;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(24),
-      boxShadow: const [
-        BoxShadow(
-          color: Color(0x10000000),
-          blurRadius: 8,
-          offset: Offset(0, 3),
-        ),
-      ],
-    ),
-    child: Column(
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ItemIcon(report: report, size: 84),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      _StatusTag(
-                        label: report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
-                        color: report.isFound
-                            ? LostlyColors.found
-                            : LostlyColors.lost,
-                      ),
-                      const Spacer(),
-                      _StatusTag(
-                        label: report.isClosed ? 'Zatvorena' : 'Otvorena',
-                        color: report.isClosed
-                            ? const Color(0xFFE2E5E7)
-                            : const Color(0xFFD8EEE7),
-                        foreground: report.isClosed
-                            ? LostlyColors.mutedText
-                            : LostlyColors.found,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    report.title,
-                    style: const TextStyle(
-                      fontSize: 19,
-                      height: 1.1,
-                      fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => ProfileSurface(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _TicketHole(),
+              const SizedBox(width: 9),
+              _ItemIcon(report: report, size: 76),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        _StatusTag(
+                          label: report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
+                          color: report.isFound
+                              ? LostlyColors.found
+                              : LostlyColors.lost,
+                        ),
+                        _StatusTag(
+                          label: report.isClosed ? 'Zatvorena' : 'Otvorena',
+                          color: report.isClosed
+                              ? const Color(0xFFE2E5E7)
+                              : const Color(0xFFD8EEE7),
+                          foreground: report.isClosed
+                              ? LostlyColors.mutedText
+                              : LostlyColors.found,
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      report.title,
+                      style: const TextStyle(
+                        fontSize: 19,
+                        height: 1.1,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (report.location case final location?
+                        when location.isNotEmpty)
+                      Row(
+                        children: [
+                          _StatusTag(
+                            label: _locationCode(location),
+                            color: profileDivider,
+                            foreground: LostlyColors.graphite,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              location,
+                              style: const TextStyle(
+                                color: profileMuted,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if ((report.privateDetail ?? report.description) case final detail?
+              when detail.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF4F5F6),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    report.privateDetail == null
+                        ? Icons.description_outlined
+                        : Icons.lock_outline,
+                    size: 18,
+                    color: profileMuted,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '${report.category}  ${report.location ?? ''}',
-                    style: const TextStyle(color: LostlyColors.mutedText),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      detail,
+                      style: const TextStyle(color: profileMuted, fontSize: 14),
+                    ),
                   ),
                 ],
               ),
             ),
           ],
-        ),
-        if (report.description?.isNotEmpty == true) ...[
-          const SizedBox(height: 14),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF4F5F6),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Text(
-              report.description!,
-              style: const TextStyle(color: LostlyColors.mutedText),
-            ),
-          ),
-        ],
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 14),
-          child: Divider(height: 1, color: Color(0xFFD9DEE1)),
-        ),
-        Row(
-          children: [
-            _Barcode(),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                '${report.isFound ? 'PRN' : 'IZG'}-${report.id.substring(0, 4).toUpperCase()}',
-                style: const TextStyle(
-                  color: LostlyColors.mutedText,
-                  fontWeight: FontWeight.w700,
+          const _TicketDivider(),
+          Row(
+            children: [
+              _Barcode(),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  report.code,
+                  style: const TextStyle(
+                    fontFamily: 'Barlow Condensed',
+                    fontSize: 15,
+                    letterSpacing: .8,
+                    color: LostlyColors.mutedText,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            Text(
-              _dateLabel(report.createdAt),
-              style: const TextStyle(color: LostlyColors.mutedText),
-            ),
-          ],
-        ),
-      ],
+              Flexible(
+                flex: 2,
+                child: Text(
+                  _dateTimeLabel(context, report.createdAt),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(color: LostlyColors.mutedText),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -959,7 +1077,7 @@ class _TimelineStep extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final bool complete;
   final bool current;
   final bool last;
@@ -967,19 +1085,19 @@ class _TimelineStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: last ? 72 : 80,
+    height: last ? 38 : 52,
     child: InkWell(
       onTap: onTap,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 36,
+            width: 24,
             child: Column(
               children: [
                 Container(
-                  width: 30,
-                  height: 30,
+                  width: 24,
+                  height: 24,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: complete
@@ -987,27 +1105,29 @@ class _TimelineStep extends StatelessWidget {
                         : current
                         ? LostlyColors.signal
                         : Colors.transparent,
-                    border: !complete && !current
+                    border: current
+                        ? Border.all(color: const Color(0xFFFFE49B), width: 3)
+                        : !complete
                         ? const Border.fromBorderSide(
                             BorderSide(color: LostlyColors.border, width: 2),
                           )
                         : null,
                   ),
-                  child: Icon(
-                    icon,
-                    size: 18,
-                    color: complete
-                        ? LostlyColors.signal
-                        : LostlyColors.graphite,
-                  ),
+                  child: complete
+                      ? Icon(
+                          icon,
+                          size: 18,
+                          color: complete
+                              ? LostlyColors.signal
+                              : LostlyColors.graphite,
+                        )
+                      : null,
                 ),
                 if (!last)
                   Expanded(
                     child: Container(
                       width: 2,
-                      color: complete
-                          ? LostlyColors.graphite
-                          : LostlyColors.border,
+                      color: complete ? LostlyColors.graphite : profileDivider,
                     ),
                   ),
               ],
@@ -1033,15 +1153,18 @@ class _TimelineStep extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(color: LostlyColors.mutedText),
-                  ),
+                  if (subtitle case final text?)
+                    Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: LostlyColors.mutedText),
+                    ),
                 ],
               ),
             ),
           ),
-          if (complete)
+          if (onTap != null)
             const Icon(Icons.chevron_right, color: LostlyColors.mutedText),
         ],
       ),
@@ -1157,9 +1280,10 @@ class _ReportMatchTile extends StatelessWidget {
 }
 
 class _CloseReportSheet extends StatefulWidget {
-  const _CloseReportSheet({required this.report});
+  const _CloseReportSheet({required this.report, this.returnRecipient});
 
   final ItemReport report;
+  final String? returnRecipient;
 
   @override
   State<_CloseReportSheet> createState() => _CloseReportSheetState();
@@ -1170,7 +1294,7 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
 
   @override
   Widget build(BuildContext context) => Container(
-    height: MediaQuery.sizeOf(context).height * .9,
+    height: MediaQuery.sizeOf(context).height * .82,
     padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
     decoration: const BoxDecoration(
       color: Colors.white,
@@ -1214,7 +1338,10 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
                   value: 'RETURNED_THROUGH_LOSTLY',
                   selected: _reason,
                   title: 'Vraćen mi je preko Lostlyja',
-                  subtitle: 'Osoba koja ga je pronašla dobija oznaku za vraćen predmet',
+                  subtitle:
+                      !widget.report.isFound && widget.returnRecipient != null
+                      ? '${widget.returnRecipient} dobija oznaku za vraćeni predmet'
+                      : null,
                   onSelected: (value) => setState(() => _reason = value),
                 ),
                 _CloseReasonOption(
@@ -1247,19 +1374,22 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
             width: double.infinity,
             child: FilledButton(
               onPressed: () => Navigator.pop(context, _reason),
-              style: FilledButton.styleFrom(
-                backgroundColor: LostlyColors.graphite,
-                foregroundColor: Colors.white,
-                minimumSize: const Size.fromHeight(56),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
+              style: profileButtonStyle(
+                background: LostlyColors.graphite,
+                foreground: Colors.white,
               ),
               child: const Text('Zatvori prijavu'),
             ),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context),
+            style: TextButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+              textStyle: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             child: const Text('Odustani'),
           ),
         ],
@@ -1281,35 +1411,51 @@ class _ClosedPreview extends StatelessWidget {
       border: Border.all(color: const Color(0xFFE0E4E6)),
       borderRadius: BorderRadius.circular(20),
     ),
-    child: Row(
+    child: Stack(
+      alignment: Alignment.centerRight,
       children: [
-        _ItemIcon(report: report, size: 56),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
+        Opacity(
+          opacity: .62,
+          child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _StatusTag(
-                label: report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
-                color: report.isFound ? LostlyColors.found : LostlyColors.lost,
-              ),
-              const SizedBox(height: 6),
-              Text(
-                report.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              const _TicketHole(),
+              const SizedBox(width: 9),
+              _ItemIcon(report: report, size: 56),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _StatusTag(
+                      label: report.isFound ? 'PRONAĐENO' : 'IZGUBLJENO',
+                      color: report.isFound
+                          ? LostlyColors.found
+                          : LostlyColors.lost,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      report.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
         Transform.rotate(
           angle: -.15,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              border: Border.all(color: LostlyColors.found, width: 2),
+              color: Colors.white.withValues(alpha: .75),
+              border: Border.all(color: LostlyColors.found, width: 3),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(
@@ -1320,6 +1466,8 @@ class _ClosedPreview extends StatelessWidget {
               },
               style: const TextStyle(
                 color: LostlyColors.found,
+                fontFamily: 'Barlow Condensed',
+                fontSize: 21,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1,
               ),
@@ -1349,59 +1497,66 @@ class _CloseReasonOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isSelected = selected == value;
-    return GestureDetector(
-      onTap: () => onSelected(value),
-      child: Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(
-            color: isSelected ? LostlyColors.graphite : const Color(0xFFD9DEE1),
-            width: isSelected ? 2 : 1,
-          ),
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected
-                  ? Icons.radio_button_checked
-                  : Icons.radio_button_unchecked,
-              size: 24,
+    return Semantics(
+      selected: isSelected,
+      child: InkWell(
+        onTap: () => onSelected(value),
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 56),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(
               color: isSelected
                   ? LostlyColors.graphite
-                  : LostlyColors.mutedText,
+                  : const Color(0xFFD9DEE1),
+              width: isSelected ? 2 : 1,
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: isSelected
-                          ? FontWeight.w700
-                          : FontWeight.w400,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                isSelected
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                size: 24,
+                color: isSelected
+                    ? LostlyColors.graphite
+                    : LostlyColors.mutedText,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      subtitle!,
-                      style: const TextStyle(
-                        color: LostlyColors.mutedText,
-                        fontSize: 13,
+                      title,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: isSelected
+                            ? FontWeight.w700
+                            : FontWeight.w400,
                       ),
                     ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: const TextStyle(
+                          color: LostlyColors.mutedText,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1428,6 +1583,9 @@ class _EditReportSheetState extends State<_EditReportSheet> {
   late final _locationController = TextEditingController(
     text: widget.report.location ?? '',
   );
+  late final _privateDetailController = TextEditingController(
+    text: widget.report.privateDetail ?? '',
+  );
   bool _submitting = false;
 
   @override
@@ -1435,6 +1593,7 @@ class _EditReportSheetState extends State<_EditReportSheet> {
     _titleController.dispose();
     _descriptionController.dispose();
     _locationController.dispose();
+    _privateDetailController.dispose();
     super.dispose();
   }
 
@@ -1448,6 +1607,7 @@ class _EditReportSheetState extends State<_EditReportSheet> {
     }
     final description = _descriptionController.text.trim();
     final location = _locationController.text.trim();
+    final privateDetail = _privateDetailController.text.trim();
     setState(() => _submitting = true);
     try {
       await widget.apiService.updateReport(
@@ -1455,6 +1615,7 @@ class _EditReportSheetState extends State<_EditReportSheet> {
         title: title,
         description: description.isEmpty ? null : description,
         location: location.isEmpty ? null : location,
+        privateDetail: privateDetail,
       );
       if (mounted) {
         Navigator.pop(
@@ -1463,6 +1624,7 @@ class _EditReportSheetState extends State<_EditReportSheet> {
             title: title,
             description: description.isEmpty ? null : description,
             location: location.isEmpty ? null : location,
+            privateDetail: privateDetail,
             clearDescription: description.isEmpty,
             clearLocation: location.isEmpty,
           ),
@@ -1497,6 +1659,15 @@ class _EditReportSheetState extends State<_EditReportSheet> {
         controller: _locationController,
         maxLength: 180,
         decoration: const InputDecoration(labelText: 'Lokacija'),
+      ),
+      TextField(
+        controller: _privateDetailController,
+        maxLength: 500,
+        maxLines: 2,
+        decoration: const InputDecoration(
+          labelText: 'Privatni detalj',
+          prefixIcon: Icon(Icons.lock_outline),
+        ),
       ),
     ],
     submitting: _submitting,
@@ -1577,9 +1748,13 @@ class _ItemIcon extends StatelessWidget {
     width: size,
     height: size,
     decoration: BoxDecoration(
-      color: report.category.toLowerCase().contains('ključ')
-          ? const Color(0xFFD7E1E8)
-          : const Color(0xFF34383B),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: report.category.toLowerCase().contains('ključ')
+            ? const [Color(0xFFE1E8ED), Color(0xFFCBD7E0)]
+            : const [Color(0xFF7F8284), Color(0xFF292C2F), Color(0xFF292C2F)],
+      ),
       borderRadius: BorderRadius.circular(size * .2),
     ),
     child: Icon(
@@ -1603,11 +1778,13 @@ class _StatusTag extends StatelessWidget {
     required this.label,
     required this.color,
     this.foreground = Colors.white,
+    this.icon,
   });
 
   final String label;
   final Color color;
   final Color foreground;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1616,13 +1793,28 @@ class _StatusTag extends StatelessWidget {
       color: color,
       borderRadius: BorderRadius.circular(7),
     ),
-    child: Text(
-      label,
-      style: TextStyle(
-        color: foreground,
-        fontWeight: FontWeight.w800,
-        fontSize: 12,
-      ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 17, color: foreground),
+          const SizedBox(width: 5),
+        ],
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: foreground,
+              fontFamily: foreground == Colors.white
+                  ? 'Barlow Condensed'
+                  : 'Barlow',
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+              letterSpacing: foreground == Colors.white ? .6 : 0,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
@@ -1647,14 +1839,68 @@ class _Barcode extends StatelessWidget {
   );
 }
 
-String _initials(String name) {
-  final words = name.trim().split(RegExp(r'\s+'));
-  return words
-      .take(2)
-      .map((word) => word.isEmpty ? '' : word[0])
-      .join()
-      .toUpperCase();
+class _TicketHole extends StatelessWidget {
+  const _TicketHole();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 14,
+    height: 14,
+    margin: const EdgeInsets.only(top: 8),
+    decoration: BoxDecoration(
+      color: profileCanvas,
+      shape: BoxShape.circle,
+      border: Border.all(color: const Color(0xFFE6E9EB), width: 3),
+    ),
+  );
 }
+
+class _TicketDivider extends StatelessWidget {
+  const _TicketDivider();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    width: double.infinity,
+    height: 29,
+    child: CustomPaint(painter: _TicketDividerPainter()),
+  );
+}
+
+class _TicketDividerPainter extends CustomPainter {
+  const _TicketDividerPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final dash = Paint()..color = const Color(0xFFCDD2D6);
+    for (var x = 0.0; x + 2 <= size.width; x += 3) {
+      canvas.drawLine(Offset(x, y), Offset(x + 2, y), dash);
+    }
+    final cutout = Paint()..color = profileCanvas;
+    canvas.drawCircle(Offset(-14, y), 8, cutout);
+    canvas.drawCircle(Offset(size.width + 14, y), 8, cutout);
+  }
+
+  @override
+  bool shouldRepaint(_TicketDividerPainter oldDelegate) => false;
+}
+
+String _dateTimeLabel(BuildContext context, DateTime date) {
+  final time = TimeOfDay.fromDateTime(date.toLocal());
+  final label = MaterialLocalizations.of(context)
+      .formatTimeOfDay(time, alwaysUse24HourFormat: true);
+  return '${_dateLabel(date)}, $label';
+}
+
+String _locationCode(String location) => location.characters
+    .take(3)
+    .toString()
+    .toUpperCase()
+    .replaceAll('Š', 'S')
+    .replaceAll('Č', 'C')
+    .replaceAll('Ć', 'C')
+    .replaceAll('Ž', 'Z')
+    .replaceAll('Đ', 'D');
 
 String _dateLabel(DateTime date) {
   final local = date.toLocal();
@@ -1689,3 +1935,6 @@ String _pickupStatus(String? status) => switch (status) {
   'CANCELED' => 'Zahtjev otkazan',
   _ => status ?? 'Status nije dostupan',
 };
+
+String _requestLabel(String status) =>
+    status == 'PENDING' ? 'Zahtjev poslan' : _pickupStatus(status);

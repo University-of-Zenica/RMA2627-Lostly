@@ -81,7 +81,12 @@ class ReportRepository {
       'u.name AS reporter_name, '
       '(SELECT p.photo_url FROM item_photos p '
       'WHERE p.report_id = r.report_id ORDER BY p.created_at LIMIT 1) AS photo_url, '
-      'r.status, r.closed_reason '
+      'r.status, r.closed_reason, '
+      '(SELECT COUNT(*) FROM matches m WHERE r.report_id IN '
+      '(m.lost_report_id, m.found_report_id)), '
+      '(SELECT p.status FROM matches m JOIN pickup_requests p USING (match_id) '
+      'WHERE r.report_id IN (m.lost_report_id, m.found_report_id) '
+      'ORDER BY p.created_at DESC LIMIT 1), r.private_detail '
       'FROM item_reports r '
       'JOIN categories c ON c.category_id = r.category_id '
       'JOIN users u ON u.user_id = r.user_id '
@@ -104,6 +109,9 @@ class ReportRepository {
         'photoUrl': row[9],
         'status': row[10],
         'closedReason': row[11],
+        'matchCount': row[12],
+        'requestStatus': row[13],
+        'privateDetail': row[14],
       };
     }).toList();
   }
@@ -150,9 +158,23 @@ class ReportRepository {
     required String reason,
   }) async {
     final result = await _database.execute(
-      'UPDATE item_reports SET status = \'CLOSED\', closed_reason = \$3 '
-      'WHERE report_id = \$1 AND user_id = \$2 AND status = \'OPEN\' '
-      'RETURNING report_id',
+      '''WITH closed AS (
+        UPDATE item_reports SET status = 'CLOSED', closed_reason = \$3
+        WHERE report_id = \$1 AND user_id = \$2 AND status = 'OPEN'
+        RETURNING report_id, closed_reason
+      ), confirmation AS (
+        INSERT INTO return_confirmations (request_id)
+        SELECT p.request_id FROM closed c
+        JOIN matches m ON c.report_id IN (m.lost_report_id, m.found_report_id)
+        JOIN pickup_requests p USING (match_id)
+        JOIN item_reports lost ON lost.report_id = m.lost_report_id
+        WHERE c.closed_reason = 'RETURNED_THROUGH_LOSTLY'
+          AND p.user_id = lost.user_id AND p.status IN ('PENDING', 'ACCEPTED')
+        ORDER BY m.similarity_score DESC NULLS LAST, p.created_at DESC
+        LIMIT 1
+        ON CONFLICT (request_id) DO NOTHING
+      )
+      SELECT report_id FROM closed''',
       parameters: [reportId, userId, reason],
     );
     return result.isNotEmpty;
@@ -164,12 +186,21 @@ class ReportRepository {
     required String title,
     required String? description,
     required String? location,
+    String? privateDetail,
   }) async {
     final result = await _database.execute(
       'UPDATE item_reports SET title = \$3, description = \$4, '
-      'location_name = \$5 WHERE report_id = \$1 AND user_id = \$2 '
+      'location_name = \$5, private_detail = NULLIF(COALESCE(\$6, private_detail), \'\') '
+      'WHERE report_id = \$1 AND user_id = \$2 '
       'AND status = \'OPEN\' RETURNING report_id',
-      parameters: [reportId, userId, title, description, location],
+      parameters: [
+        reportId,
+        userId,
+        title,
+        description,
+        location,
+        privateDetail,
+      ],
     );
     return result.isNotEmpty;
   }
@@ -192,22 +223,34 @@ class ReportRepository {
     return result.isNotEmpty;
   }
 
-  Future<Map<String, int>> userSummary(String userId) async {
+  Future<Map<String, Object>> userSummary(String userId) async {
     final result = await _database.execute(
       'SELECT '
-      '(SELECT COUNT(*) FROM group_members WHERE user_id = \$1) AS communities, '
-      '(SELECT COUNT(*) FROM incidents WHERE user_id = \$1 AND status = \'OPEN\') '
-      'AS incidents, '
-      '(SELECT COUNT(*) FROM item_reports WHERE user_id = \$1 '
-      'AND status = \'CLOSED\' AND closed_reason = \'RETURNED_THROUGH_LOSTLY\') '
-      'AS returned',
+      '''ARRAY(SELECT g.name FROM group_members gm JOIN groups g USING (group_id)
+        WHERE gm.user_id = \$1 ORDER BY g.name),
+      ARRAY(SELECT i.title FROM incidents i WHERE i.user_id = \$1
+        AND i.status = 'OPEN' ORDER BY i.created_at DESC),
+      (SELECT COUNT(*) FROM item_reports r WHERE r.user_id = \$1 AND r.type = 'FOUND'
+        AND (r.closed_reason = 'RETURNED_THROUGH_LOSTLY' OR EXISTS (
+          SELECT 1 FROM matches m JOIN pickup_requests p USING (match_id)
+          JOIN return_confirmations c USING (request_id)
+          WHERE m.found_report_id = r.report_id
+        ))),
+      (SELECT COUNT(*) FROM notification_feed n
+        LEFT JOIN notification_reads r USING (user_id, notification_key)
+        WHERE n.user_id = \$1 AND n.kind = 'message' AND r.notification_key IS NULL)''',
       parameters: [userId],
     );
     final row = result.first;
+    final communities = (row[0]! as List).cast<String>();
+    final incidents = (row[1]! as List).cast<String>();
     return {
-      'communities': row[0]! as int,
-      'incidents': row[1]! as int,
+      'communities': communities.length,
+      'incidents': incidents.length,
       'returned': row[2]! as int,
+      'communityNames': communities,
+      'incidentTitles': incidents,
+      'unreadMessages': row[3]! as int,
     };
   }
 }

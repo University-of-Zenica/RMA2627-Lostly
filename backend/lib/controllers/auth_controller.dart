@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shelf/shelf.dart';
 
 import '../services/auth_service.dart';
@@ -8,6 +10,19 @@ class AuthController {
   AuthController(this._authService);
 
   final AuthService _authService;
+
+  Future<bool> isActive(String userId) => _authService.isActive(userId);
+
+  Future<Response> deleteAccount(Request request) async {
+    final body = await requestBody(request);
+    final password = stringValue(body?['password']);
+    final userId = request.context['userId']! as String;
+    if (password == null ||
+        !await _authService.deleteAccount(userId, password)) {
+      return jsonResponse(422, {'message': 'Lozinka nije ispravna.'});
+    }
+    return jsonResponse(200, {});
+  }
 
   Future<Response> register(Request request) async {
     final body = await requestBody(request);
@@ -121,11 +136,13 @@ class AuthController {
     final name = stringValue(body?['name'])?.trim();
     final phone = stringValue(body?['phone'])?.trim();
     final city = stringValue(body?['city'])?.trim();
+    final avatar = body?['avatar'];
     if (name == null ||
         name.length < 2 ||
         name.length > 100 ||
         (phone != null && phone.length > 30) ||
-        (city != null && city.length > 100)) {
+        (city != null && city.length > 100) ||
+        (avatar != null && !_validAvatar(avatar))) {
       return jsonResponse(422, {
         'message': 'Provjerite ime, broj telefona i grad.',
       });
@@ -137,6 +154,7 @@ class AuthController {
       name: name,
       phone: phone?.isEmpty == true ? null : phone,
       city: city?.isEmpty == true ? null : city,
+      avatar: avatar as String?,
     );
     if (user == null) {
       return jsonResponse(404, {'message': 'Korisnik nije pronađen.'});
@@ -167,5 +185,20 @@ class AuthController {
       return jsonResponse(422, {'message': 'Trenutna lozinka nije ispravna.'});
     }
     return jsonResponse(200, {'message': 'Lozinka je promijenjena.'});
+  }
+}
+
+bool _validAvatar(Object avatar) {
+  if (avatar is! String || avatar.length > 350000) return false;
+  try {
+    final bytes = base64Decode(avatar);
+    return bytes.length >= 8 &&
+        ((bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) ||
+            (bytes[0] == 0x89 &&
+                bytes[1] == 0x50 &&
+                bytes[2] == 0x4e &&
+                bytes[3] == 0x47));
+  } on FormatException {
+    return false;
   }
 }

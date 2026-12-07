@@ -120,13 +120,16 @@ class ReportController {
     final title = stringValue(body?['title'])?.trim();
     final rawDescription = body?['description'];
     final rawLocation = body?['location'];
+    final privateDetail = body?['privateDetail'];
     if (title == null ||
         title.isEmpty ||
         title.length > 180 ||
         (rawDescription != null &&
             (rawDescription is! String || rawDescription.length > 5000)) ||
         (rawLocation != null &&
-            (rawLocation is! String || rawLocation.length > 180))) {
+            (rawLocation is! String || rawLocation.length > 180)) ||
+        (privateDetail != null &&
+            (privateDetail is! String || privateDetail.length > 500))) {
       return jsonResponse(422, {'message': 'Provjerite unesene podatke.'});
     }
     final description = rawDescription is String ? rawDescription : null;
@@ -139,6 +142,7 @@ class ReportController {
       title: title,
       description: description,
       location: location,
+      privateDetail: privateDetail as String?,
     );
     if (!updated) {
       return jsonResponse(404, {'message': 'Otvorena prijava nije pronađena.'});

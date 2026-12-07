@@ -9,6 +9,7 @@ import '../config/config.dart';
 import '../models/chat_message.dart';
 import '../models/chat_preview.dart';
 import '../models/item_report.dart';
+import '../models/lostly_notification.dart';
 import '../models/lostly_settings.dart';
 import '../models/lostly_user.dart';
 
@@ -33,11 +34,17 @@ class ProfileSummary {
     required this.communities,
     required this.incidents,
     required this.returned,
+    this.communityNames = const [],
+    this.incidentTitles = const [],
+    this.unreadMessages = 0,
   });
 
   final int communities;
   final int incidents;
   final int returned;
+  final List<String> communityNames;
+  final List<String> incidentTitles;
+  final int unreadMessages;
 }
 
 class ReportMatch {
@@ -145,11 +152,12 @@ class LostlyApiService {
     required String name,
     required String? phone,
     required String? city,
+    String? avatar,
   }) async {
     final json = await _request(
       'PATCH',
       '/users/me',
-      body: {'name': name, 'phone': phone, 'city': city},
+      body: {'name': name, 'phone': phone, 'city': city, 'avatar': ?avatar},
     );
     final user = LostlyUser.fromJson(json['user'] as Map<String, dynamic>);
     final token = _accessToken;
@@ -183,6 +191,23 @@ class LostlyApiService {
   }
 
   Future<void> logout() => _clearSession();
+
+  Future<void> deleteAccount(String password) async {
+    await _request('DELETE', '/users/me', body: {'password': password});
+    await logout();
+  }
+
+  Future<List<LostlyNotification>> getNotifications() async {
+    final json = await _request('GET', '/users/me/notifications');
+    return [
+      for (final item in json['notifications'] as List<dynamic>)
+        LostlyNotification.fromJson(item as Map<String, dynamic>),
+    ];
+  }
+
+  Future<void> markNotificationsRead(List<String> ids) async {
+    await _request('PATCH', '/users/me/notifications', body: {'ids': ids});
+  }
 
   Future<LostlyUser?> restoreSession() async {
     final saved = await _authStorage.read();
@@ -269,6 +294,11 @@ class LostlyApiService {
       communities: json['communities'] as int,
       incidents: json['incidents'] as int,
       returned: json['returned'] as int,
+      communityNames:
+          (json['communityNames'] as List?)?.cast<String>() ?? const [],
+      incidentTitles:
+          (json['incidentTitles'] as List?)?.cast<String>() ?? const [],
+      unreadMessages: json['unreadMessages'] as int? ?? 0,
     );
   }
 
@@ -299,11 +329,17 @@ class LostlyApiService {
     required String title,
     required String? description,
     required String? location,
+    String? privateDetail,
   }) async {
     await _request(
       'PATCH',
       '/reports/$reportId',
-      body: {'title': title, 'description': description, 'location': location},
+      body: {
+        'title': title,
+        'description': description,
+        'location': location,
+        'privateDetail': ?privateDetail,
+      },
     );
   }
 
@@ -379,6 +415,11 @@ class LostlyApiService {
       final response = await switch (method) {
         'GET' => _client.get(uri, headers: headers),
         'PATCH' => _client.patch(uri, headers: headers, body: jsonEncode(body)),
+        'DELETE' => _client.delete(
+          uri,
+          headers: headers,
+          body: jsonEncode(body),
+        ),
         _ => _client.post(uri, headers: headers, body: jsonEncode(body)),
       }.timeout(const Duration(seconds: 12));
       final decoded = jsonDecode(response.body);

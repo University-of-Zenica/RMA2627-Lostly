@@ -71,12 +71,25 @@ class AuthService {
     required String name,
     required String? phone,
     required String? city,
+    String? avatar,
   }) => _repository.updateProfile(
     userId: userId,
     name: name,
     phone: phone,
     city: city,
+    avatar: avatar,
   );
+
+  Future<bool> isActive(String userId) => _repository.isActive(userId);
+
+  Future<bool> deleteAccount(String userId, String password) async {
+    final credentials = await _repository.findActiveUserById(userId);
+    if (credentials == null ||
+        !PasswordHasher.verify(password, credentials.passwordHash)) {
+      return false;
+    }
+    return _repository.deleteAccount(userId, credentials.passwordHash);
+  }
 
   Future<bool> changePassword({
     required String userId,

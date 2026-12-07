@@ -7,6 +7,8 @@ class User {
     required this.email,
     this.phone,
     this.city,
+    this.avatar,
+    this.emailVerified = false,
     required this.createdAt,
   });
 
@@ -15,6 +17,8 @@ class User {
   final String email;
   final String? phone;
   final String? city;
+  final String? avatar;
+  final bool emailVerified;
   final DateTime createdAt;
 
   factory User.fromRow(ResultRow row) => User(
@@ -24,6 +28,8 @@ class User {
     phone: row[3] as String?,
     city: row[4] as String?,
     createdAt: row[5]! as DateTime,
+    avatar: row[6] as String?,
+    emailVerified: row[7]! as bool,
   );
 
   Map<String, Object?> toJson() => {
@@ -32,6 +38,8 @@ class User {
     'email': email,
     'phone': phone,
     'city': city,
+    'avatar': avatar,
+    'emailVerified': emailVerified,
     'createdAt': createdAt.toIso8601String(),
   };
 }

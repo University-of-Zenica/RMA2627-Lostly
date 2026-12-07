@@ -1,0 +1,50 @@
+import 'package:postgres/postgres.dart';
+
+class NotificationRepository {
+  NotificationRepository(this._database);
+
+  final Connection _database;
+
+  static const _feed = '''
+    FROM notification_feed n
+    LEFT JOIN notification_reads r USING (user_id, notification_key)
+    LEFT JOIN user_settings s USING (user_id)
+    WHERE n.user_id = \$1 AND CASE n.kind
+      WHEN 'match' THEN COALESCE(s.notify_matches, TRUE)
+      WHEN 'message' THEN COALESCE(s.notify_messages, TRUE)
+      WHEN 'accepted' THEN COALESCE(s.notify_request_status, TRUE)
+      WHEN 'rejected' THEN COALESCE(s.notify_request_status, TRUE)
+      ELSE TRUE
+    END
+  ''';
+
+  Future<List<Map<String, Object?>>> list(String userId) async {
+    final rows = await _database.execute(
+      'SELECT n.notification_key, n.kind, n.report_id, n.title, n.body, '
+      'n.created_at, r.notification_key IS NULL $_feed '
+      'ORDER BY n.created_at DESC, n.notification_key',
+      parameters: [userId],
+    );
+    return [
+      for (final row in rows)
+        {
+          'id': row[0],
+          'kind': row[1],
+          'reportId': row[2]?.toString(),
+          'title': row[3],
+          'body': row[4],
+          'createdAt': (row[5]! as DateTime).toIso8601String(),
+          'unread': row[6],
+        },
+    ];
+  }
+
+  Future<void> markRead(String userId, List<String> keys) async {
+    await _database.execute(
+      'INSERT INTO notification_reads (user_id, notification_key) '
+      'SELECT n.user_id, n.notification_key $_feed '
+      'AND n.notification_key = ANY(\$2::text[]) ON CONFLICT DO NOTHING',
+      parameters: [userId, keys],
+    );
+  }
+}

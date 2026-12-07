@@ -11,7 +11,6 @@ Middleware corsMiddleware() => (Handler innerHandler) {
 
 const _corsHeaders = {
   'access-control-allow-origin': '*',
-  'access-control-allow-methods': 'GET, POST, PATCH, OPTIONS',
-  'access-control-allow-headers':
-      'origin, content-type, accept, authorization',
+  'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+  'access-control-allow-headers': 'origin, content-type, accept, authorization',
 };

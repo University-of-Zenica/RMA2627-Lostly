@@ -15,7 +15,7 @@ class AuthRepository {
     final result = await _database.execute(
       'INSERT INTO users (name, email, password_hash) '
       'VALUES (\$1, \$2, \$3) ON CONFLICT DO NOTHING '
-      'RETURNING user_id, name, email, phone, city, created_at',
+      'RETURNING user_id, name, email, phone, city, created_at, avatar_url, email_verified',
       parameters: [name, email, passwordHash],
     );
     return result.isEmpty ? null : User.fromRow(result.first);
@@ -26,12 +26,14 @@ class AuthRepository {
     required String name,
     required String? phone,
     required String? city,
+    String? avatar,
   }) async {
     final result = await _database.execute(
-      'UPDATE users SET name = \$2, phone = \$3, city = \$4 '
-      'WHERE user_id = \$1 '
-      'RETURNING user_id, name, email, phone, city, created_at',
-      parameters: [userId, name, phone, city],
+      'UPDATE users SET name = \$2, phone = \$3, city = \$4, '
+      'avatar_url = COALESCE(\$5, avatar_url) '
+      'WHERE user_id = \$1 AND is_active '
+      'RETURNING user_id, name, email, phone, city, created_at, avatar_url, email_verified',
+      parameters: [userId, name, phone, city, avatar],
     );
     return result.isEmpty ? null : User.fromRow(result.first);
   }
@@ -47,7 +49,7 @@ class AuthRepository {
 
   Future<UserCredentials?> findActiveUserByEmail(String email) async {
     final result = await _database.execute(
-      'SELECT user_id, name, email, phone, city, created_at, password_hash '
+      'SELECT user_id, name, email, phone, city, created_at, avatar_url, email_verified, password_hash '
       'FROM users '
       'WHERE LOWER(email) = \$1 AND is_active = TRUE LIMIT 1',
       parameters: [email],
@@ -56,13 +58,13 @@ class AuthRepository {
 
     return UserCredentials(
       user: User.fromRow(result.first),
-      passwordHash: result.first[6]! as String,
+      passwordHash: result.first[8]! as String,
     );
   }
 
   Future<UserCredentials?> findActiveUserById(String userId) async {
     final result = await _database.execute(
-      'SELECT user_id, name, email, phone, city, created_at, password_hash '
+      'SELECT user_id, name, email, phone, city, created_at, avatar_url, email_verified, password_hash '
       'FROM users WHERE user_id = \$1 AND is_active = TRUE LIMIT 1',
       parameters: [userId],
     );
@@ -70,7 +72,41 @@ class AuthRepository {
 
     return UserCredentials(
       user: User.fromRow(result.first),
-      passwordHash: result.first[6]! as String,
+      passwordHash: result.first[8]! as String,
     );
+  }
+
+  Future<bool> isActive(String userId) async {
+    final rows = await _database.execute(
+      'SELECT 1 FROM users WHERE user_id = \$1 AND is_active',
+      parameters: [userId],
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> deleteAccount(String userId, String passwordHash) async {
+    final rows = await _database.execute(
+      '''WITH removed AS (
+        UPDATE users SET is_active = FALSE, name = 'Obrisani račun',
+          email = user_id || '@deleted.invalid', password_hash = '',
+          phone = NULL, city = NULL, avatar_url = NULL, email_verified = FALSE
+        WHERE user_id = \$1 AND is_active AND password_hash = \$2
+        RETURNING user_id
+      ), closed AS (
+        UPDATE item_reports SET status = 'CLOSED', closed_reason = 'NO_LONGER_LOOKING'
+        WHERE user_id IN (SELECT user_id FROM removed) AND status = 'OPEN'
+      ), settings AS (
+        DELETE FROM user_settings WHERE user_id IN (SELECT user_id FROM removed)
+      ), reads AS (
+        DELETE FROM notification_reads WHERE user_id IN (SELECT user_id FROM removed)
+      ), memberships AS (
+        DELETE FROM group_members WHERE user_id IN (SELECT user_id FROM removed)
+      ), conversations AS (
+        DELETE FROM conversation_members WHERE user_id IN (SELECT user_id FROM removed)
+      )
+      SELECT user_id FROM removed''',
+      parameters: [userId, passwordHash],
+    );
+    return rows.isNotEmpty;
   }
 }

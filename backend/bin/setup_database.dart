@@ -4,7 +4,8 @@ import 'package:postgres/postgres.dart';
 
 import 'package:lostly_api/backend.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
+  final migrationsOnly = arguments.contains('--migrations-only');
   final database = await openDatabase();
   try {
     await database.execute(
@@ -34,6 +35,7 @@ Future<void> main() async {
       stdout.writeln('Applied $name');
     }
 
+    if (migrationsOnly) return;
     for (final seed in _sqlFilesIn('../database/seeds')) {
       await database.execute(
         await seed.readAsString(),
