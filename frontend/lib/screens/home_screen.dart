@@ -5,6 +5,7 @@ import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'chat_list_screen.dart';
 import 'profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -87,6 +88,16 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => ProfileScreen(user: _user, apiService: _api),
+      ),
+    );
+    final user = await _api.restoreSession();
+    if (user != null && mounted) setState(() => _user = user);
+  }
+
+  Future<void> _openChats() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ChatListScreen(user: _user, apiService: _api),
       ),
     );
     final user = await _api.restoreSession();
@@ -274,7 +285,9 @@ class _HomeScreenState extends State<HomeScreen> {
       bottomNavigationBar: LostlyNavigation(
         selectedIndex: 0,
         onDestinationSelected: (index) {
-          if (index == 4) {
+          if (index == 3) {
+            _openChats();
+          } else if (index == 4) {
             _openProfile();
           } else if (index != 0) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -561,7 +574,14 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
       bottomNavigationBar: LostlyNavigation(
         selectedIndex: 0,
         onDestinationSelected: (index) {
-          if (index == 4) {
+          if (index == 3) {
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ChatListScreen(user: widget.user, apiService: widget.api),
+              ),
+            );
+          } else if (index == 4) {
             Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
                 builder: (_) =>

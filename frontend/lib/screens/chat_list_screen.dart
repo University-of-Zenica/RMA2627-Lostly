@@ -1,0 +1,176 @@
+import 'package:flutter/material.dart';
+
+import '../components/lostly_chat_card.dart';
+import '../models/chat_preview.dart';
+import '../models/lostly_user.dart';
+import '../navigation/lostly_navigation.dart';
+import '../services/lostly_api_service.dart';
+import '../theme/colors.dart';
+import 'profile_screen.dart';
+
+// Probni podaci dok se ne poveže backend (#45).
+const _chats = [
+  ChatPreview(
+    name: 'Tarik M.',
+    itemTitle: 'Crni kožni novčanik',
+    isFound: true,
+    lastMessage: 'Da, još je kod mene. Kada vam odgovara?',
+    time: '14:52',
+    status: PickupStatus.pending,
+    unread: 1,
+  ),
+  ChatPreview(
+    name: 'Lejla K.',
+    itemTitle: 'Ključevi na crvenoj vrpci',
+    isFound: false,
+    lastMessage: 'Hvala vam puno, sve je u redu!',
+    time: 'Jučer',
+    status: PickupStatus.returned,
+  ),
+  ChatPreview(
+    name: 'Emir S.',
+    itemTitle: 'Zeleni planinarski ranac',
+    isFound: false,
+    lastMessage: 'Jeste li ga ostavili kod Skenderije ili u tramvaju?',
+    time: 'Pon',
+  ),
+  ChatPreview(
+    name: 'Nedim H.',
+    itemTitle: 'Samsung slušalice',
+    isFound: true,
+    lastMessage: 'Nažalost, opis se ne poklapa s mojim.',
+    time: '22. 11.',
+    status: PickupStatus.rejected,
+  ),
+];
+
+enum _Filter { all, unread, requests }
+
+class ChatListScreen extends StatefulWidget {
+  const ChatListScreen({
+    super.key,
+    required this.user,
+    required this.apiService,
+  });
+
+  final LostlyUser user;
+  final LostlyApiService apiService;
+
+  @override
+  State<ChatListScreen> createState() => _ChatListScreenState();
+}
+
+class _ChatListScreenState extends State<ChatListScreen> {
+  var _filter = _Filter.all;
+
+  void _showSoon(String feature) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$feature uskoro stiže.')));
+
+  void _onDestination(int index) {
+    if (index == 0) {
+      Navigator.of(context)
+          .popUntil((route) => route.settings.name == '/home' || route.isFirst);
+    } else if (index == 4) {
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              ProfileScreen(user: widget.user, apiService: widget.apiService),
+        ),
+      );
+    } else if (index != 3) {
+      _showSoon(const ['Početna', 'Mapa', 'Zajednice'][index]);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = _chats.where((chat) => chat.unread > 0).length;
+    final chats = _chats.where(
+      (chat) => switch (_filter) {
+        _Filter.all => true,
+        _Filter.unread => chat.unread > 0,
+        _Filter.requests => chat.status == PickupStatus.pending,
+      },
+    );
+
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        titleSpacing: 20,
+        title: Text('Poruke', style: Theme.of(context).textTheme.displaySmall),
+        actions: [
+          IconButton(
+            tooltip: 'Pretraži poruke',
+            onPressed: () => _showSoon('Pretraga poruka'),
+            icon: const Icon(Icons.search),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        children: [
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final (filter, label) in [
+                (_Filter.all, 'Sve'),
+                (_Filter.unread, 'Nepročitane $unread'),
+                (_Filter.requests, 'Zahtjevi'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _filter == filter,
+                  showCheckmark: false,
+                  selectedColor: LostlyColors.graphite,
+                  labelStyle: TextStyle(
+                    color: _filter == filter
+                        ? LostlyColors.white
+                        : LostlyColors.graphite,
+                  ),
+                  onSelected: (_) => setState(() => _filter = filter),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (chats.isEmpty)
+            const Center(child: Text('Nema razgovora.'))
+          else
+            Material(
+              color: LostlyColors.white,
+              borderRadius: BorderRadius.circular(18),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final chat in chats)
+                    LostlyChatCard(
+                      chat: chat,
+                      onTap: () => _showSoon('Razgovor'),
+                    ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              const Icon(
+                Icons.lock_outline,
+                size: 16,
+                color: LostlyColors.mutedText,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Poruke vide samo učesnici razgovora.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: LostlyNavigation(
+        selectedIndex: 3,
+        onDestinationSelected: _onDestination,
+      ),
+    );
+  }
+}

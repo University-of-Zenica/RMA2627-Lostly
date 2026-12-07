@@ -5,6 +5,7 @@ import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'chat_list_screen.dart';
 import 'edit_profile_screen.dart';
 import 'settings_screen.dart';
 
@@ -280,6 +281,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (index == 0) {
           Navigator.of(context).popUntil(
             (route) => route.settings.name == '/home' || route.isFirst,
+          );
+        } else if (index == 3) {
+          Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) =>
+                  ChatListScreen(user: _user, apiService: widget.apiService),
+            ),
           );
         } else if (index != 4) {
           ScaffoldMessenger.of(context).showSnackBar(
