@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../components/lostly_chat_card.dart';
@@ -8,42 +10,6 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_screen.dart';
 import 'profile_screen.dart';
-
-// Probni podaci dok se ne poveže backend (#45).
-const _chats = [
-  ChatPreview(
-    name: 'Tarik M.',
-    itemTitle: 'Crni kožni novčanik',
-    isFound: true,
-    lastMessage: 'Da, još je kod mene. Kada vam odgovara?',
-    time: '14:52',
-    status: PickupStatus.pending,
-    unread: 1,
-  ),
-  ChatPreview(
-    name: 'Lejla K.',
-    itemTitle: 'Ključevi na crvenoj vrpci',
-    isFound: false,
-    lastMessage: 'Hvala vam puno, sve je u redu!',
-    time: 'Jučer',
-    status: PickupStatus.returned,
-  ),
-  ChatPreview(
-    name: 'Emir S.',
-    itemTitle: 'Zeleni planinarski ranac',
-    isFound: false,
-    lastMessage: 'Jeste li ga ostavili kod Skenderije ili u tramvaju?',
-    time: 'Pon',
-  ),
-  ChatPreview(
-    name: 'Nedim H.',
-    itemTitle: 'Samsung slušalice',
-    isFound: true,
-    lastMessage: 'Nažalost, opis se ne poklapa s mojim.',
-    time: '22. 11.',
-    status: PickupStatus.rejected,
-  ),
-];
 
 enum _Filter { all, unread, requests }
 
@@ -63,6 +29,35 @@ class ChatListScreen extends StatefulWidget {
 
 class _ChatListScreenState extends State<ChatListScreen> {
   var _filter = _Filter.all;
+  List<ChatPreview>? _chats;
+  String? _error;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final chats = await widget.apiService.getChats();
+      if (!mounted) return;
+      setState(() {
+        _chats = chats;
+        _error = null;
+      });
+    } on LostlyApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    }
+  }
 
   void _showSoon(String feature) =>
       ScaffoldMessenger.of(context)
@@ -86,8 +81,9 @@ class _ChatListScreenState extends State<ChatListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final unread = _chats.where((chat) => chat.unread > 0).length;
-    final chats = _chats.where(
+    final all = _chats ?? const <ChatPreview>[];
+    final unread = all.where((chat) => chat.unread > 0).length;
+    final chats = all.where(
       (chat) => switch (_filter) {
         _Filter.all => true,
         _Filter.unread => chat.unread > 0,
@@ -134,7 +130,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          if (chats.isEmpty)
+          if (_chats == null)
+            Center(
+              child: _error == null
+                  ? const CircularProgressIndicator()
+                  : Text(_error!),
+            )
+          else if (chats.isEmpty)
             const Center(child: Text('Nema razgovora.'))
           else
             Material(
@@ -148,7 +150,10 @@ class _ChatListScreenState extends State<ChatListScreen> {
                       chat: chat,
                       onTap: () => Navigator.of(context).push<void>(
                         MaterialPageRoute(
-                          builder: (_) => ChatScreen(chat: chat),
+                          builder: (_) => ChatScreen(
+                            chat: chat,
+                            apiService: widget.apiService,
+                          ),
                         ),
                       ),
                     ),

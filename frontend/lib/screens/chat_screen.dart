@@ -1,15 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../components/lostly_avatar.dart';
 import '../components/lostly_message_bubble.dart';
 import '../models/chat_message.dart';
 import '../models/chat_preview.dart';
+import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.chat});
+  const ChatScreen({super.key, required this.chat, required this.apiService});
 
   final ChatPreview chat;
+  final LostlyApiService apiService;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -17,29 +21,50 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _controller = TextEditingController();
-  late final _messages = [
-    ChatMessage(
-      text: widget.chat.lastMessage,
-      isMine: false,
-      sentAt: DateTime.now(),
-    ),
-  ];
+  var _messages = <ChatMessage>[];
+  var _isSending = false;
+  late final Timer _timer;
+
+  // Nove poruke se provjeravaju svake 3 sekunde.
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _timer = Timer.periodic(const Duration(seconds: 3), (_) => _load());
+  }
 
   @override
   void dispose() {
+    _timer.cancel();
     _controller.dispose();
     super.dispose();
   }
 
-  void _send() {
+  Future<void> _load() async {
+    try {
+      final messages = await widget.apiService.getMessages(widget.chat.id);
+      if (mounted) setState(() => _messages = messages);
+    } on LostlyApiException {
+      // Sljedeća provjera pokušava ponovo.
+    }
+  }
+
+  Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty) return;
-    setState(
-      () => _messages.add(
-        ChatMessage(text: text, isMine: true, sentAt: DateTime.now()),
-      ),
-    );
-    _controller.clear();
+    if (text.isEmpty || _isSending) return;
+    setState(() => _isSending = true);
+    try {
+      await widget.apiService.sendMessage(widget.chat.id, text);
+      _controller.clear();
+      await _load();
+    } on LostlyApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _isSending = false);
+    }
   }
 
   @override

@@ -6,6 +6,7 @@ import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_list_screen.dart';
+import 'chat_screen.dart';
 import 'edit_profile_screen.dart';
 import 'settings_screen.dart';
 
@@ -606,12 +607,27 @@ class _MyReportScreenState extends State<MyReportScreen> {
     });
   }
 
+  Future<void> _openChat(ReportMatch match) async {
+    try {
+      final chat = await widget.apiService.openChat(match.id);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(chat: chat, apiService: widget.apiService),
+        ),
+      );
+    } on LostlyApiException catch (error) {
+      if (mounted) _showError(error.message);
+    }
+  }
+
   void _showMatches(List<ReportMatch> matches) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _ReportMatchesSheet(matches: matches),
+      builder: (_) =>
+          _ReportMatchesSheet(matches: matches, onMessage: _openChat),
     );
   }
 
@@ -1033,9 +1049,10 @@ class _TimelineStep extends StatelessWidget {
 }
 
 class _ReportMatchesSheet extends StatelessWidget {
-  const _ReportMatchesSheet({required this.matches});
+  const _ReportMatchesSheet({required this.matches, required this.onMessage});
 
   final List<ReportMatch> matches;
+  final ValueChanged<ReportMatch> onMessage;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1073,8 +1090,10 @@ class _ReportMatchesSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               itemCount: matches.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) =>
-                  _ReportMatchTile(match: matches[index]),
+              itemBuilder: (context, index) => _ReportMatchTile(
+                match: matches[index],
+                onMessage: () => onMessage(matches[index]),
+              ),
             ),
           ),
         ],
@@ -1084,9 +1103,10 @@ class _ReportMatchesSheet extends StatelessWidget {
 }
 
 class _ReportMatchTile extends StatelessWidget {
-  const _ReportMatchTile({required this.match});
+  const _ReportMatchTile({required this.match, required this.onMessage});
 
   final ReportMatch match;
+  final VoidCallback onMessage;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1125,6 +1145,11 @@ class _ReportMatchTile extends StatelessWidget {
               fontWeight: FontWeight.w800,
             ),
           ),
+        IconButton(
+          tooltip: 'Poruka',
+          onPressed: onMessage,
+          icon: const Icon(Icons.chat_bubble_outline),
+        ),
       ],
     ),
   );

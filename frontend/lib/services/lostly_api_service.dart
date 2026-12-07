@@ -5,6 +5,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/config.dart';
+import '../models/chat_message.dart';
+import '../models/chat_preview.dart';
 import '../models/item_report.dart';
 import '../models/lostly_settings.dart';
 import '../models/lostly_user.dart';
@@ -301,6 +303,37 @@ class LostlyApiService {
       'PATCH',
       '/reports/$reportId',
       body: {'title': title, 'description': description, 'location': location},
+    );
+  }
+
+  Future<List<ChatPreview>> getChats() async {
+    final json = await _request('GET', '/conversations');
+    return (json['conversations'] as List<dynamic>)
+        .map((chat) => ChatPreview.fromJson(chat as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<ChatPreview> openChat(String matchId) async {
+    final json = await _request(
+      'POST',
+      '/conversations',
+      body: {'matchId': matchId},
+    );
+    return ChatPreview.fromJson(json['conversation'] as Map<String, dynamic>);
+  }
+
+  Future<List<ChatMessage>> getMessages(String chatId) async {
+    final json = await _request('GET', '/conversations/$chatId/messages');
+    return (json['messages'] as List<dynamic>)
+        .map((item) => ChatMessage.fromJson(item as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> sendMessage(String chatId, String text) async {
+    await _request(
+      'POST',
+      '/conversations/$chatId/messages',
+      body: {'text': text},
     );
   }
 

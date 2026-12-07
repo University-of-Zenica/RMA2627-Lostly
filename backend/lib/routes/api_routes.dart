@@ -3,6 +3,7 @@ import 'package:shelf/shelf.dart';
 
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
+import '../controllers/chat_controller.dart';
 import '../controllers/health_controller.dart';
 import '../controllers/match_controller.dart';
 import '../controllers/report_controller.dart';
@@ -18,6 +19,7 @@ class ApiRoutes {
     required this.reportController,
     required this.matchController,
     required this.userSettingsController,
+    required this.chatController,
     required this.jwtService,
   });
 
@@ -27,6 +29,7 @@ class ApiRoutes {
   final ReportController reportController;
   final MatchController matchController;
   final UserSettingsController userSettingsController;
+  final ChatController chatController;
   final JwtService jwtService;
 
   Router get router {
@@ -79,6 +82,19 @@ class ApiRoutes {
       (request, reportId) => _protected(
         (request) => reportController.flagPotentialTheft(request, reportId),
       )(request),
+    );
+    router.get('/api/conversations', _protected(chatController.list));
+    router.post('/api/conversations', _protected(chatController.open));
+    router.get(
+      '/api/conversations/<id>/messages',
+      (request, id) => _protected(
+        (request) => chatController.messages(request, id),
+      )(request),
+    );
+    router.post(
+      '/api/conversations/<id>/messages',
+      (request, id) =>
+          _protected((request) => chatController.send(request, id))(request),
     );
     return router;
   }
