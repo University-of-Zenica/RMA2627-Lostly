@@ -165,6 +165,7 @@ class ReportRepository {
   Future<List<Map<String, Object?>>> searchReports({
     String? userId,
     required String? query,
+    String? city,
     required String? status,
     required String? category,
     required int? daysBack,
@@ -209,6 +210,9 @@ class ReportRepository {
       'AND (\$10::timestamptz IS NULL OR r.created_at >= \$10) '
       'AND (\$11::timestamptz IS NULL OR r.created_at < \$11) '
       'AND (NOT \$12::boolean OR EXISTS(SELECT 1 FROM group_members membership WHERE membership.group_id=r.group_id AND membership.user_id=\$9)) '
+      'AND (\$13::text IS NULL OR EXISTS ('
+      "SELECT 1 FROM string_to_table(r.location_name, ',') AS place "
+      'WHERE lower(btrim(place)) = lower(\$13))) '
       'ORDER BY r.created_at ${oldest ? "ASC" : "DESC"}, r.report_id LIMIT 100',
       parameters: [
         query,
@@ -223,6 +227,7 @@ class ReportRepository {
         from,
         until,
         myGroups,
+        city,
       ],
     );
 

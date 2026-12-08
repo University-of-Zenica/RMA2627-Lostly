@@ -232,6 +232,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
               maxLength: 180,
               decoration: InputDecoration(
                 labelText: context.tr('Naziv lokacije', 'Location name'),
+                hintText: context.tr('Ulica, grad', 'Street, city'),
               ),
             ),
             DropdownButtonFormField<int>(

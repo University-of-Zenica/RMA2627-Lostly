@@ -89,6 +89,7 @@ class ReportController {
     }
 
     final params = request.url.queryParameters;
+    final city = params['city']?.trim();
     final from = DateTime.tryParse(params['from'] ?? '');
     final until = DateTime.tryParse(params['until'] ?? '');
     if ((params.containsKey('from') || params.containsKey('until')) &&
@@ -106,6 +107,7 @@ class ReportController {
       category: category,
       daysBack: daysBack,
       group: group == null || group.isEmpty ? null : group,
+      city: city == null || city.isEmpty ? null : city,
       radiusKm: radiusKm,
       latitude: latitude,
       longitude: longitude,

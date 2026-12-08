@@ -89,7 +89,7 @@ VALUES
         'Crni kožni novčanik',
         'Pronađen crni kožni novčanik. Vlasnik može opisati sadržaj.',
         'FOUND', 'OPEN', NOW() - INTERVAL '18 minutes',
-        43.8594, 18.4264, 'Ferhadija, kod Vječne vatre',
+        43.8594, 18.4264, 'Ferhadija, kod Vječne vatre, Sarajevo',
         '00000000-0000-4000-8000-000000000301',
         '00000000-0000-4000-8000-000000000201'
     ),
@@ -100,7 +100,7 @@ VALUES
         'Ključevi na crvenoj vrpci',
         'Pronađen jedan ključ na crvenoj vrpci.',
         'LOST', 'OPEN', NOW() - INTERVAL '1 hour',
-        43.8558, 18.4058, 'Tramvajska stanica Marijin Dvor',
+        43.8558, 18.4058, 'Tramvajska stanica Marijin Dvor, Sarajevo',
         NULL, NULL
     ),
     (
@@ -110,7 +110,7 @@ VALUES
         'Crni novčanik s GRAS karticom',
         'Izgubljen crni novčanik s GRAS karticom.',
         'LOST', 'OPEN', NOW() - INTERVAL '2 hours',
-        43.8591, 18.4310, 'Baščaršija',
+        43.8591, 18.4310, 'Baščaršija, Sarajevo',
         '00000000-0000-4000-8000-000000000301',
         '00000000-0000-4000-8000-000000000201'
     ),
@@ -121,7 +121,7 @@ VALUES
         'Smeđa kožna futrola za kartice',
         'Smeđa kožna futrola za kartice izgubljena u blizini Vijećnice.',
         'LOST', 'OPEN', NOW() - INTERVAL '1 day',
-        43.8590, 18.4314, 'Vijećnica',
+        43.8590, 18.4314, 'Vijećnica, Sarajevo',
         NULL, NULL
     ),
     (
@@ -131,7 +131,7 @@ VALUES
         'Mala crna torbica preko ramena',
         'Izgubljena mala crna torbica kod stadiona.',
         'LOST', 'OPEN', NOW() - INTERVAL '2 days',
-        43.8505, 18.3882, 'Grbavica, kod stadiona',
+        43.8505, 18.3882, 'Grbavica, kod stadiona, Sarajevo',
         NULL, NULL
     ),
     (
@@ -141,7 +141,7 @@ VALUES
         'Muški novčanik, crni, s patentom',
         'Crni muški novčanik s patentnim zatvaračem.',
         'LOST', 'OPEN', NOW() - INTERVAL '3 days',
-        43.8558, 18.4058, 'Marijin Dvor',
+        43.8558, 18.4058, 'Marijin Dvor, Sarajevo',
         NULL, NULL
     ),
     (
@@ -151,7 +151,7 @@ VALUES
         'Srebrni privjesak u obliku zvijezde',
         'Pronađen mali srebrni privjesak.',
         'FOUND', 'OPEN', NOW() - INTERVAL '4 days',
-        43.8580, 18.4130, 'Skenderija',
+        43.8580, 18.4130, 'Skenderija, Sarajevo',
         NULL, NULL
     ),
     (
@@ -161,7 +161,7 @@ VALUES
         'Plavi mobilni telefon',
         'Pronađen mobilni telefon u plavoj maskici.',
         'FOUND', 'OPEN', NOW() - INTERVAL '5 days',
-        43.8563, 18.3975, 'Kampus Univerziteta u Sarajevu',
+        43.8563, 18.3975, 'Kampus Univerziteta u Sarajevu, Sarajevo',
         '00000000-0000-4000-8000-000000000301',
         '00000000-0000-4000-8000-000000000201'
     )

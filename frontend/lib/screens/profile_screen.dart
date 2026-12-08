@@ -1462,31 +1462,38 @@ class _CloseReportSheetState extends State<_CloseReportSheet> {
                 _CloseReasonOption(
                   value: 'RETURNED_THROUGH_LOSTLY',
                   selected: _reason,
-                  title: context.tr(
-                    'Vraćen mi je preko Lostlyja',
-                    'Returned through Lostly',
-                  ),
+                  title: widget.report.isFound
+                      ? context.tr(
+                          'Vratio/la sam predmet vlasniku',
+                          'I returned the item to its owner',
+                        )
+                      : context.tr(
+                          'Vraćen mi je preko Lostlyja',
+                          'Returned through Lostly',
+                        ),
                   subtitle:
                       !widget.report.isFound && widget.returnRecipient != null
                       ? '${widget.returnRecipient} dobija oznaku za vraćeni predmet'
                       : null,
                   onSelected: (value) => setState(() => _reason = value),
                 ),
-                _CloseReasonOption(
-                  value: 'FOUND_MYSELF',
-                  selected: _reason,
-                  title: context.tr(
-                    'Pronašao/la sam ga sam/a',
-                    'I found it myself',
+                if (!widget.report.isFound) ...[
+                  _CloseReasonOption(
+                    value: 'FOUND_MYSELF',
+                    selected: _reason,
+                    title: context.tr(
+                      'Pronašao/la sam ga sam/a',
+                      'I found it myself',
+                    ),
+                    onSelected: (value) => setState(() => _reason = value),
                   ),
-                  onSelected: (value) => setState(() => _reason = value),
-                ),
-                _CloseReasonOption(
-                  value: 'NO_LONGER_LOOKING',
-                  selected: _reason,
-                  title: context.tr('Više ga ne tražim', 'No longer looking'),
-                  onSelected: (value) => setState(() => _reason = value),
-                ),
+                  _CloseReasonOption(
+                    value: 'NO_LONGER_LOOKING',
+                    selected: _reason,
+                    title: context.tr('Više ga ne tražim', 'No longer looking'),
+                    onSelected: (value) => setState(() => _reason = value),
+                  ),
+                ],
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 10),
                   child: LocalizedText(

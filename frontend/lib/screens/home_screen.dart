@@ -77,9 +77,44 @@ class _HomeScreenState extends State<HomeScreen> {
     _reload();
   }
 
+  String? _city;
+
+  Future<void> _pickCity() async {
+    final selection = await showModalBottomSheet<(String?,)>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final city in <String?>[
+              null,
+              'Sarajevo',
+              'Banja Luka',
+              'Bihać',
+              'Mostar',
+              'Tuzla',
+              'Zenica',
+              'Travnik',
+            ])
+              ListTile(
+                title: Text(city ?? context.tr('Svi gradovi', 'All cities')),
+                trailing: city == _city ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(context, (city,)),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selection == null || selection.$1 == _city) return;
+    setState(() {
+      _city = selection.$1;
+      _reload();
+    });
+  }
+
   bool _oldestFirst = false;
   void _reload() {
-    _reports = _api.getReports(oldest: _oldestFirst);
+    _reports = _api.getReports(oldest: _oldestFirst, city: _city);
     _matches = _api.getMatchSummary();
   }
 
@@ -93,17 +128,21 @@ class _HomeScreenState extends State<HomeScreen> {
     bool map = false,
     SearchFilters filters = const SearchFilters(),
   }) async {
+    final query = _queryController.text.trim();
+    FocusScope.of(context).unfocus();
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => SearchResultsScreen(
           api: _api,
           user: _user,
-          query: _queryController.text.trim(),
-          filters: filters,
+          query: query,
+          filters: _withCity(filters),
           showMap: map,
         ),
       ),
     );
+    if (!mounted) return;
+    _queryController.clear();
     await _refreshHome();
   }
 
@@ -134,7 +173,12 @@ class _HomeScreenState extends State<HomeScreen> {
     await _refreshHome();
   }
 
+  SearchFilters _withCity(SearchFilters filters) => _city == null || filters.city != null
+      ? filters
+      : filters.copyWith(city: _city, clearRadius: true);
+
   Future<void> _openFilters() async {
+    FocusScope.of(context).unfocus();
     final filters = await showModalBottomSheet<SearchFilters>(
       context: context,
       isScrollControlled: true,
@@ -142,10 +186,15 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (_) => _SearchFiltersSheet(
         api: _api,
         query: _queryController.text.trim(),
-        initialFilters: const SearchFilters(),
+        initialFilters: _withCity(const SearchFilters()),
       ),
     );
-    if (filters != null && mounted) _openResults(filters: filters);
+    if (!mounted) return;
+    if (filters == null) {
+      _queryController.clear();
+      return;
+    }
+    await _openResults(filters: filters);
   }
 
   @override
@@ -167,9 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      _api.searchLocation == null
-                          ? context.tr('Centar, Sarajevo', 'Central Sarajevo')
-                          : context.tr('Moja lokacija', 'My location'),
+                      _city ?? context.tr('Svi gradovi', 'All cities'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
@@ -177,7 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   IconButton(
-                    onPressed: _openFilters,
+                    onPressed: _pickCity,
                     icon: const Icon(Icons.expand_more, size: 18),
                     tooltip: context.tr(
                       'Promijeni lokaciju',
@@ -310,7 +357,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (snapshot.hasError) {
                     return _LoadError(
                       onRetry: () => setState(() {
-                        _reports = _api.getReports(oldest: _oldestFirst);
+                        _reports = _api.getReports(oldest: _oldestFirst, city: _city);
                       }),
                     );
                   }
@@ -349,7 +396,7 @@ class _HomeScreenState extends State<HomeScreen> {
             MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
           );
           if (published == true && mounted) {
-            final reports = _api.getReports(oldest: _oldestFirst);
+            final reports = _api.getReports(oldest: _oldestFirst, city: _city);
             final matches = _api.getMatchSummary();
             setState(() {
               _reports = reports;
@@ -389,6 +436,7 @@ class _HomeScreenState extends State<HomeScreen> {
 class SearchFilters {
   const SearchFilters({
     this.status,
+    this.city,
     this.category,
     this.daysBack,
     this.dates,
@@ -399,6 +447,7 @@ class SearchFilters {
   });
 
   final String? status;
+  final String? city;
   final String? category;
   final int? daysBack;
   final DateTimeRange? dates;
@@ -419,6 +468,7 @@ class SearchFilters {
     return api.getReports(
       query: query,
       status: status,
+      city: city,
       category: category,
       group: group,
       myGroups: myGroups,
@@ -435,6 +485,7 @@ class SearchFilters {
 
   SearchFilters copyWith({
     String? status,
+    String? city,
     String? category,
     int? daysBack,
     String? group,
@@ -449,6 +500,7 @@ class SearchFilters {
     bool clearDaysBack = false,
     bool clearGroup = false,
   }) => SearchFilters(
+    city: city ?? this.city,
     status: clearStatus ? null : status ?? this.status,
     category: clearCategory ? null : category ?? this.category,
     center: center ?? this.center,
@@ -503,6 +555,13 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
   Future<List<ItemReport>> _loadReports() =>
       _filters.search(widget.api, _searchInput.text.trim(), oldest: _oldest);
 
+  void _reloadReports() {
+    final reports = _loadReports();
+    setState(() {
+      _reports = reports;
+    });
+  }
+
   void _changeFilters(SearchFilters Function(SearchFilters) update) {
     setState(() {
       _filters = update(_filters);
@@ -511,6 +570,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
   }
 
   Future<void> _showFilters() async {
+    FocusScope.of(context).unfocus();
     final filters = await showModalBottomSheet<SearchFilters>(
       context: context,
       isScrollControlled: true,
@@ -521,7 +581,11 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
         initialFilters: _filters,
       ),
     );
-    if (filters == null || !mounted) return;
+    if (!mounted) return;
+    if (filters == null) {
+      Navigator.of(context).pop();
+      return;
+    }
     setState(() {
       _filters = filters;
       _reports = _loadReports();
@@ -544,35 +608,10 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                     icon: const Icon(Icons.arrow_back),
                   ),
                   Expanded(
-                    child: Container(
-                      height: 52,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      alignment: Alignment.centerLeft,
-                      decoration: BoxDecoration(
-                        color: context.panelColor,
-                        borderRadius: BorderRadius.circular(18),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x14000000),
-                            blurRadius: 8,
-                            offset: Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      child: TextFormField(
-                        controller: _searchInput,
-                        textInputAction: TextInputAction.search,
-                        onFieldSubmitted: (_) => setState(() {
-                          _reports = _loadReports();
-                        }),
-                        decoration: InputDecoration(
-                          hintText: context.tr(
-                            'Pretraži predmete',
-                            'Search items',
-                          ),
-                          border: InputBorder.none,
-                        ),
-                      ),
+                    child: _SearchEntry(
+                      controller: _searchInput,
+                      onSearch: _reloadReports,
+                      onFilters: _showFilters,
                     ),
                   ),
                   IconButton(
@@ -656,10 +695,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                   child: snapshot.connectionState == ConnectionState.waiting
                       ? const Center(child: CircularProgressIndicator())
                       : snapshot.hasError
-                      ? _LoadError(
-                          onRetry: () =>
-                              setState(() => _reports = _loadReports()),
-                        )
+                      ? _LoadError(onRetry: _reloadReports)
                       : reports == null || reports.isEmpty
                       ? const Center(
                           child: LocalizedText(
@@ -735,8 +771,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                                   api: widget.api,
                                   report: reports[index],
                                   compact: true,
-                                  onChanged: () =>
-                                      setState(() => _reports = _loadReports()),
+                                  onChanged: _reloadReports,
                                 ),
                               ),
                             ),
@@ -1372,6 +1407,11 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                       onPressed: () =>
                           _change((_) => const SearchFilters(radiusKm: null)),
                       child: const LocalizedText('Očisti sve', 'Clear all'),
+                    ),
+                    IconButton(
+                      tooltip: context.tr('Otkaži', 'Cancel'),
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close),
                     ),
                   ],
                 ),

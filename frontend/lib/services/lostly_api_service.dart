@@ -320,6 +320,7 @@ class LostlyApiService {
 
   Future<List<ItemReport>> getReports({
     String? query,
+    String? city,
     String? status,
     String? category,
     int? daysBack,
@@ -338,6 +339,7 @@ class LostlyApiService {
           : null,
       ...?status == null ? null : {'status': status},
       ...?category == null ? null : {'category': category},
+      'city': ?city,
       if (oldest) 'sort': 'oldest',
       if (myGroups) 'my_groups': 'true',
       if (from != null) 'from': from.toUtc().toIso8601String(),

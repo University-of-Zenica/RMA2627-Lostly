@@ -146,9 +146,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
           ),
         );
         if (mounted) {
-          setState(
-            () => details = widget.api.getReportDetails(widget.report.id),
-          );
+          final updatedDetails = widget.api.getReportDetails(widget.report.id);
+          setState(() {
+            details = updatedDetails;
+          });
         }
       } else {
         final chat = await widget.api.openChat(match);
