@@ -19,6 +19,14 @@ import 'home_screen.dart';
 import 'item_details_screen.dart';
 import 'profile_screen.dart';
 
+/// Posvjetljuje mapu i smanjuje boje da se pinovi bolje vide.
+const _lightMap = ColorFilter.matrix([
+  0.407, 0.629, 0.064, 0, -26, //
+  0.187, 0.849, 0.064, 0, -24, //
+  0.187, 0.629, 0.284, 0, -21, //
+  0, 0, 0, 1, 0, //
+]);
+
 class MapScreen extends StatefulWidget {
   const MapScreen({
     super.key,
@@ -134,15 +142,18 @@ class _MapScreenState extends State<MapScreen> {
 
   Widget _statusChip(String type, String label, Color color) {
     final count = _reports.where((r) => r.type == type).length;
+    // U tamnoj temi je upaljen čip bijeli, da se razlikuje od ugašenog.
+    final fill = context.isDark ? Colors.white : LostlyColors.graphite;
+    final ink = context.isDark ? LostlyColors.graphite : Colors.white;
     return FilterChip(
       avatar: Icon(Icons.circle, size: 12, color: color),
       label: Text('$label $count'),
       selected: _shows(type),
       showCheckmark: false,
-      selectedColor: LostlyColors.graphite,
+      selectedColor: fill,
       backgroundColor: context.panelColor,
       labelStyle: TextStyle(
-        color: _shows(type) ? Colors.white : context.panelText,
+        color: _shows(type) ? ink : context.panelText,
         fontWeight: FontWeight.w700,
       ),
       onSelected: (_) => _toggle(type),
@@ -312,11 +323,12 @@ class _MapScreenState extends State<MapScreen> {
           ),
           children: [
             TileLayer(
-              urlTemplate: _detailedMap
-                  ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
-                  : 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-              retinaMode: !_detailedMap && RetinaMode.isHighDensity(context),
+              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
               userAgentPackageName: 'ba.lostly.app',
+              tileBuilder: _detailedMap
+                  ? null
+                  : (_, tile, _) =>
+                        ColorFiltered(colorFilter: _lightMap, child: tile),
             ),
             PolygonLayer(polygons: [for (final event in _events) _zone(event)]),
             MarkerLayer(
@@ -336,7 +348,7 @@ class _MapScreenState extends State<MapScreen> {
               ],
             ),
             SimpleAttributionLayer.singleLink(
-              text: '© OpenStreetMap, © CARTO',
+              text: '© OpenStreetMap contributors',
               alignment: Alignment.centerLeft,
             ),
           ],

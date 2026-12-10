@@ -12,6 +12,7 @@ import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_screen.dart';
+import 'map_screen.dart';
 import 'profile_screen.dart';
 
 enum _Filter { all, unread, requests }
@@ -70,6 +71,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
     if (index == 0) {
       Navigator.of(context)
           .popUntil((route) => route.settings.name == '/home' || route.isFirst);
+    } else if (index == 1) {
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              MapScreen(api: widget.apiService, user: widget.user),
+        ),
+      );
     } else if (index == 4) {
       Navigator.of(context).push<void>(
         MaterialPageRoute(
