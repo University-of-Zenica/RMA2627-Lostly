@@ -8,6 +8,23 @@ import 'package:flutter/material.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 
+class ReportSuccessHomeAction extends StatelessWidget {
+  const ReportSuccessHomeAction({super.key, this.foregroundColor});
+  final Color? foregroundColor;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => Navigator.of(context).popUntil(
+      (route) => route.settings.name == '/home' || route.isFirst,
+    ),
+    style: TextButton.styleFrom(
+      foregroundColor: foregroundColor,
+      minimumSize: const Size.fromHeight(48),
+    ),
+    child: const LocalizedText('Nazad na početnu', 'Back to home'),
+  );
+}
+
 /// Donja navigacija s brojem nepročitanih poruka.
 class LostlyNavigation extends StatefulWidget {
   const LostlyNavigation({

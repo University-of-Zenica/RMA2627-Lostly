@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:lostly/app/language.dart';
-import 'package:lostly/screens/report_item_screen.dart';
+import 'package:lostly/models/lostly_user.dart';
+import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 import 'package:lostly/theme/theme.dart';
 
@@ -19,6 +21,9 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     final publications = <Map<String, dynamic>>[];
+    final published = Completer<void>();
+    final feedQueries = <Uri>[];
+    var summaries = 0;
     var locationRequests = 0;
     final api = LostlyApiService(
       deviceLocation: ({required allowed, requestPermission = false}) async {
@@ -28,11 +33,45 @@ void main() {
         return const LatLng(43.85, 18.42);
       },
       client: MockClient((request) async {
+        if (request.method == 'POST' && request.url.path == '/api/reports') {
+          await published.future;
+        }
         final data = switch (request.url.path) {
           '/api/categories' => {
             'categories': ['Ključevi'],
           },
           '/api/reports/publication-options' => {'destinations': []},
+          '/api/reports/source' => {
+            'photos': [],
+            'colors': [],
+            'isMine': false,
+          },
+          '/api/matches/summary' => () {
+            summaries++;
+            return {'count': 0, 'group': ''};
+          }(),
+          '/api/conversations/unread' => {'count': 0},
+          '/api/reports' when request.method == 'GET' => () {
+            feedQueries.add(request.url);
+            return {
+              'reports': [
+                {
+                  'id': 'source',
+                  'title': 'Lost keys',
+                  'type': 'LOST',
+                  'createdAt': '2026-11-30T12:00:00Z',
+                  'category': 'Ključevi',
+                  'reporter': 'Amra',
+                },
+                for (final draft in publications)
+                  {
+                    ...draft,
+                    'createdAt': '2026-12-01T12:00:00Z',
+                    'reporter': 'Amra',
+                  },
+              ],
+            };
+          }(),
           '/api/reports' => () {
             final draft = jsonDecode(request.body) as Map<String, dynamic>;
             publications.add(draft);
@@ -59,11 +98,27 @@ void main() {
         theme: LostlyTheme.dark,
         builder: (_, child) =>
             LostlyLanguageScope(language: 'en', child: child!),
-        home: ReportItemScreen(api: api),
+        home: HomeScreen(
+          user: const LostlyUser(
+            id: 'me',
+            name: 'Me',
+            email: 'me@example.test',
+          ),
+          apiService: api,
+        ),
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Lost keys'));
+    await tester.tap(find.text('Lost keys'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I found this'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Report an item'));
+    await tester.pumpAndSettle();
     expect(find.text('What happened?'), findsOneWidget);
+    expect(find.text('Home'), findsNothing);
+    expect(find.text('Back to home'), findsNothing);
     await tester.tap(find.text('I found something'));
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
@@ -97,6 +152,10 @@ void main() {
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Publish report'));
+    await tester.pump();
+    expect(find.text('Home'), findsNothing);
+    expect(find.text('Back to home'), findsNothing);
+    published.complete();
     await tester.pumpAndSettle();
     expect(find.text('Report published'), findsOneWidget);
     expect(publications.single['type'], 'FOUND');
@@ -105,5 +164,15 @@ void main() {
     expect(publications.single['latitude'], closeTo(43.85, .00001));
     expect(publications.single['longitude'], closeTo(18.42, .00001));
     expect(locationRequests, 1);
+    expect(find.widgetWithText(TextButton, 'Back to home'), findsOneWidget);
+    expect(find.byIcon(Icons.home_outlined), findsNothing);
+    await tester.ensureVisible(find.text('Back to home'));
+    await tester.tap(find.text('Back to home'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('Car keys'), findsOneWidget);
+    expect(feedQueries.length, 2);
+    expect(feedQueries.first.queryParameters, feedQueries.last.queryParameters);
+    expect(summaries, 2);
   });
 }

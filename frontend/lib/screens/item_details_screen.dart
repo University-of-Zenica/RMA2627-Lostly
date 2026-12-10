@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../app/language.dart';
 import '../components/profile_surface.dart';
@@ -8,6 +9,7 @@ import '../models/item_report.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_screen.dart';
+import 'incident_screen.dart';
 import 'profile_screen.dart';
 import 'report_item_screen.dart';
 
@@ -44,7 +46,9 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
               MyReportScreen(report: report, apiService: widget.api),
         ),
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.pop(context, true);
+      }
     } on LostlyApiException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -145,7 +149,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
             ),
           ),
         );
-        if (mounted) {
+        if (mounted && ModalRoute.isCurrentOf(context) == true) {
           final updatedDetails = widget.api.getReportDetails(widget.report.id);
           setState(() {
             details = updatedDetails;
@@ -176,6 +180,12 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   Widget build(BuildContext context) {
     final r = widget.report;
     final scheme = Theme.of(context).colorScheme;
+    final headerButton = IconButton.styleFrom(
+      backgroundColor: scheme.surfaceContainer,
+      foregroundColor: scheme.onSurface,
+      minimumSize: const Size.square(48),
+      shape: const CircleBorder(),
+    );
     final date = r.createdAt.toLocal();
     final local = MaterialLocalizations.of(context);
     final stamp =
@@ -234,74 +244,108 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                                 child: Row(
                                   children: [
                                     IconButton.filledTonal(
+                                      style: headerButton,
                                       onPressed: () => Navigator.pop(context),
                                       icon: const Icon(Icons.arrow_back),
                                       tooltip: local.backButtonTooltip,
                                     ),
                                     const Spacer(),
-                                    IconButton.filledTonal(
-                                      tooltip: context.tr(
-                                        'Kopiraj prijavu',
-                                        'Copy report',
-                                      ),
-                                      icon: const Icon(Icons.share_outlined),
-                                      onPressed: () async {
-                                        await Clipboard.setData(
-                                          ClipboardData(
-                                            text: [
-                                              r.title,
-                                              r.code,
-                                              ?r.location,
-                                            ].join(' · '),
+                                    Builder(
+                                      builder: (buttonContext) =>
+                                          IconButton.filledTonal(
+                                            style: headerButton,
+                                            tooltip: context.tr(
+                                              'Podijeli prijavu',
+                                              'Share report',
+                                            ),
+                                            icon: const Icon(
+                                              Icons.share_outlined,
+                                            ),
+                                            onPressed: () async {
+                                              final box =
+                                                  buttonContext
+                                                          .findRenderObject()
+                                                      as RenderBox;
+                                              try {
+                                                await SharePlus.instance.share(
+                                                  ShareParams(
+                                                    text: [
+                                                      r.title,
+                                                      r.code,
+                                                      ?r.location,
+                                                    ].join(' · '),
+                                                    sharePositionOrigin:
+                                                        box.localToGlobal(
+                                                          Offset.zero,
+                                                        ) &
+                                                        box.size,
+                                                  ),
+                                                );
+                                              } catch (_) {
+                                                if (context.mounted) {
+                                                  ScaffoldMessenger.of(
+                                                    context,
+                                                  ).showSnackBar(
+                                                    const SnackBar(
+                                                      content: LocalizedText(
+                                                        'Prijavu nije moguće podijeliti.',
+                                                        'Could not share the report.',
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              }
+                                            },
                                           ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    PopupMenuButton<String>(
+                                      style: headerButton,
+                                      icon: const Icon(Icons.more_vert),
+                                      tooltip: local.moreButtonTooltip,
+                                      onSelected: (action) async {
+                                        if (action == 'incident') {
+                                          await reportProblem(
+                                            context,
+                                            widget.api,
+                                            r,
+                                          );
+                                          return;
+                                        }
+                                        await Clipboard.setData(
+                                          ClipboardData(text: r.code),
                                         );
                                         if (context.mounted) {
                                           ScaffoldMessenger.of(context)
                                               .showSnackBar(
                                                 const SnackBar(
                                                   content: LocalizedText(
-                                                    'Prijava kopirana.',
-                                                    'Report copied.',
+                                                    'Šifra kopirana.',
+                                                    'Code copied.',
                                                   ),
                                                 ),
                                               );
                                         }
                                       },
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Material(
-                                      color: scheme.secondaryContainer,
-                                      shape: const CircleBorder(),
-                                      child: PopupMenuButton<String>(
-                                        tooltip: local.moreButtonTooltip,
-                                        onSelected: (_) async {
-                                          await Clipboard.setData(
-                                            ClipboardData(text: r.code),
-                                          );
-                                          if (context.mounted) {
-                                            ScaffoldMessenger.of(context)
-                                                .showSnackBar(
-                                                  const SnackBar(
-                                                    content: LocalizedText(
-                                                      'Šifra kopirana.',
-                                                      'Code copied.',
-                                                    ),
-                                                  ),
-                                                );
-                                          }
-                                        },
-                                        itemBuilder: (_) => [
-                                          PopupMenuItem(
-                                            value: 'code',
-                                            child: Text(
-                                              context.tr(
-                                                'Kopiraj šifru',
-                                                'Copy report code',
-                                              ),
+                                      itemBuilder: (_) => [
+                                        if (data != null && !r.isClosed)
+                                          const PopupMenuItem(
+                                            value: 'incident',
+                                            child: LocalizedText(
+                                              'Prijavi problem',
+                                              'Report a problem',
                                             ),
                                           ),
-                                        ],
-                                      ),
+                                        PopupMenuItem(
+                                          value: 'code',
+                                          child: Text(
+                                            context.tr(
+                                              'Kopiraj šifru',
+                                              'Copy report code',
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),

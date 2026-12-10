@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:shelf/shelf.dart';
 
 import '../repositories/report_repository.dart';
@@ -200,6 +202,82 @@ class ReportController {
       return jsonResponse(404, {'message': 'Otvorena prijava nije pronađena.'});
     }
     return jsonResponse(200, {'updated': true});
+  }
+
+  Future<Response> createIncident(Request request, String reportId) async {
+    final length = int.tryParse(request.headers['content-length'] ?? '');
+    if (length != null && length > 1800000) return jsonResponse(413, {});
+    final body = await requestBody(request);
+    if (body == null) return jsonResponse(422, {});
+    final id = body['id'];
+    final description = body['description'];
+    final location = body['location'];
+    final occurred = body['occurredAt'];
+    final occurredAt = occurred is String ? DateTime.tryParse(occurred) : null;
+    final photos = body['photos'];
+    final latitude = body['latitude'];
+    final longitude = body['longitude'];
+    if (!_isUuid(reportId) ||
+        id is! String ||
+        !_isUuid(id) ||
+        !const {
+          'POTENTIAL_THEFT',
+          'ABUSE',
+          'FAKE_LISTING',
+          'OWNERSHIP_DISPUTE',
+        }.contains(body['type']) ||
+        description is! String ||
+        description.trim().isEmpty ||
+        description.runes.length > 2000 ||
+        location is! String ||
+        location.length > 250 ||
+        occurredAt == null ||
+        occurredAt.year < 1 ||
+        occurredAt.year > 9999 ||
+        (latitude == null) != (longitude == null) ||
+        (latitude != null && (latitude is! num || latitude.abs() > 90)) ||
+        (longitude != null && (longitude is! num || longitude.abs() > 180)) ||
+        photos is! List ||
+        photos.length > 3 ||
+        !photos.every(_isIncidentPhoto)) {
+      return jsonResponse(422, {});
+    }
+    body['occurredAt'] = occurredAt.toUtc().toIso8601String();
+    final user = request.context['userId']! as String;
+    await _repository.createIncident(reportId, user, body);
+    final saved = await _repository.incidents(user, id: id, reportId: reportId);
+    return saved.isEmpty
+        ? jsonResponse(404, {})
+        : jsonResponse(201, saved.single);
+  }
+
+  bool _isIncidentPhoto(Object? photo) {
+    if (photo is! String || photo.length > 550000) return false;
+    try {
+      final bytes = base64Decode(photo);
+      if (bytes.length < 12) return false;
+      final header = latin1.decode(bytes.sublist(0, 12));
+      return header.startsWith('\x89PNG\r\n\x1a\n') ||
+          header.startsWith('\xff\xd8\xff') ||
+          header.startsWith('GIF87a') ||
+          header.startsWith('GIF89a') ||
+          header.startsWith('BM') ||
+          (header.startsWith('RIFF') && header.endsWith('WEBP'));
+    } on FormatException {
+      return false;
+    }
+  }
+
+  Future<Response> incidents(Request request, [String? id]) async {
+    if (id != null && !_isUuid(id)) return jsonResponse(404, {});
+    final result = await _repository.incidents(
+      request.context['userId']! as String,
+      id: id,
+    );
+    if (id == null) return jsonResponse(200, {'incidents': result});
+    return result.isEmpty
+        ? jsonResponse(404, {})
+        : jsonResponse(200, result.single);
   }
 
   Future<Response> flagPotentialTheft(Request request, String reportId) async {

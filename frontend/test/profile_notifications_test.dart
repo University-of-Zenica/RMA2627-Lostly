@@ -5,12 +5,83 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lostly/screens/home_screen.dart';
+import 'package:lostly/screens/notifications_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 import 'package:lostly/theme/theme.dart';
 
 import 'helpers/memory_auth_storage.dart';
 
 void main() {
+  for (final legacy in [false, true]) {
+    testWidgets(
+      'incident alert opens its destination and marks it read (legacy=$legacy)',
+      (tester) async {
+        const id = 'a61cb8cf-8c24-4819-a4de-799a79fe9a2c';
+        final seen = <String>[];
+        final stamp = DateTime.now().toUtc().toIso8601String();
+        final api = LostlyApiService(
+          client: MockClient((request) async {
+            seen.add('${request.method} ${request.url.path}');
+            final data = switch (request.url.path) {
+              '/api/users/me/notifications' when request.method == 'PATCH' =>
+                () {
+                  expect(jsonDecode(request.body)['ids'], ['incident:review']);
+                  return {};
+                }(),
+              '/api/users/me/notifications' => {
+                'notifications': [
+                  {
+                    'id': 'incident:review',
+                    'kind': 'incident',
+                    if (!legacy) 'incidentId': id,
+                    'title': 'Sigurnosna prijava je pregledana.',
+                    'body': 'Novčanik',
+                    'createdAt': stamp,
+                    'unread': true,
+                  },
+                ],
+              },
+              '/api/incidents/$id' => {
+                'id': id,
+                'title': 'Novčanik',
+                'type': 'ABUSE',
+                'status': 'RESOLVED',
+                'createdAt': stamp,
+                'photos': [],
+              },
+              '/api/incidents' => {'incidents': []},
+              _ => throw StateError(request.url.path),
+            };
+            return http.Response(
+              jsonEncode(data),
+              200,
+              headers: {'content-type': 'application/json; charset=utf-8'},
+            );
+          }),
+        );
+        await tester.pumpWidget(
+          MaterialApp(home: NotificationsScreen(apiService: api)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.textContaining('Sigurnosna prijava', findRichText: true),
+        );
+        await tester.pumpAndSettle();
+        expect(seen, [
+          'GET /api/users/me/notifications',
+          'PATCH /api/users/me/notifications',
+          legacy ? 'GET /api/incidents' : 'GET /api/incidents/$id',
+        ]);
+        expect(
+          find.text(legacy ? 'Moje sigurnosne prijave' : 'SIG-9A2C'),
+          findsWidgets,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.bySemanticsLabel('Nepročitano'), findsNothing);
+      },
+    );
+  }
   testWidgets(
     'home inbox marks its visible notifications read and opens a report',
     (tester) async {

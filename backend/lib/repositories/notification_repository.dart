@@ -6,7 +6,8 @@ class NotificationRepository {
   final Connection _database;
 
   static const _feed = '''
-    FROM (SELECT * FROM notification_feed UNION ALL SELECT * FROM nearby_notification_feed) n
+    FROM (SELECT * FROM notification_feed UNION ALL SELECT * FROM nearby_notification_feed
+      UNION ALL SELECT * FROM incident_notification_feed) n
     LEFT JOIN notification_reads r USING (user_id, notification_key)
     LEFT JOIN user_settings s USING (user_id)
     WHERE n.user_id = \$1 AND CASE n.kind
@@ -21,7 +22,10 @@ class NotificationRepository {
   Future<List<Map<String, Object?>>> list(String userId) async {
     final rows = await _database.execute(
       'SELECT n.notification_key, n.kind, n.report_id, n.title, n.body, '
-      'n.created_at, r.notification_key IS NULL $_feed '
+      'n.created_at, r.notification_key IS NULL, '
+      "CASE WHEN n.kind = 'incident' THEN (SELECT review.incident_id "
+      'FROM incident_reviews review WHERE review.review_id = '
+      "split_part(n.notification_key, ':', 2)::uuid) END $_feed "
       'ORDER BY n.created_at DESC, n.notification_key',
       parameters: [userId],
     );
@@ -35,6 +39,7 @@ class NotificationRepository {
           'body': row[4],
           'createdAt': (row[5]! as DateTime).toIso8601String(),
           'unread': row[6],
+          if (row[7] != null) 'incidentId': row[7].toString(),
         },
     ];
   }

@@ -1,4 +1,5 @@
 import '../app/language.dart';
+import 'incident_receipt.dart';
 
 import 'package:flutter/material.dart';
 
@@ -83,7 +84,17 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       item.unread && !_read.contains(item.id);
 
   Future<void> _openNotification(LostlyNotification item) async {
-    await _markRead([if (_isUnread(item)) item], reportId: item.reportId);
+    await _markRead([
+      if (_isUnread(item)) item,
+    ], reportId: item.kind == 'incident' ? null : item.reportId);
+    if (mounted && item.kind == 'incident') {
+      if (item.incidentId case final id? when id.isNotEmpty) {
+        await openIncidentReceipt(context, widget.apiService, id);
+      } else {
+        await openSafetyReports(context, widget.apiService);
+      }
+      return;
+    }
     if (!mounted || item.kind != 'message') return;
     await showDialog<void>(
       context: context,
@@ -226,6 +237,11 @@ class _NotificationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, background, foreground) = switch (item.kind) {
+      'incident' => (
+        Icons.shield_outlined,
+        LostlyColors.lostSoft,
+        const Color(0xFFA82C14),
+      ),
       'match' => (Icons.join_inner, LostlyColors.signal, LostlyColors.graphite),
       'message' => (
         Icons.chat_bubble_outline,
@@ -262,6 +278,7 @@ class _NotificationRow extends StatelessWidget {
         ? context.tr('prije $minutes min', '$minutes min ago')
         : context.tr('prije ${minutes ~/ 60} h', '${minutes ~/ 60} hr ago');
     final title = switch (item.kind) {
+      'incident' => context.tr(item.title, 'Safety report reviewed.'),
       'match' => context.tr(
         item.title,
         item.title.replaceFirst('Novo poklapanje', 'New match'),

@@ -120,6 +120,7 @@ class LostlyApiService {
   final Uri _baseUri;
   final AuthStorage _authStorage;
   final DeviceLocationReader deviceLocation;
+  final reportPublicationCount = ValueNotifier<int>(0);
   String? _accessToken;
   (LatLng, DateTime)? _recentLocation;
   final preferences = ValueNotifier(const LostlySettings());
@@ -420,6 +421,18 @@ class LostlyApiService {
     await _request('POST', '/reports/$reportId/incident', body: {});
   }
 
+  Future<Map<String, dynamic>> createIncident(
+    String reportId,
+    Map<String, Object?> draft,
+  ) => _request('POST', '/reports/$reportId/incidents', body: draft);
+
+  Future<List<Map<String, dynamic>>> getIncidents() async =>
+      ((await _request('GET', '/incidents'))['incidents'] as List)
+          .cast<Map<String, dynamic>>();
+
+  Future<Map<String, dynamic>> getIncident(String id) =>
+      _request('GET', '/incidents/$id');
+
   Future<void> updateReport({
     required String reportId,
     required String title,
@@ -572,7 +585,9 @@ class LostlyApiService {
 
   Future<ItemReport> publishReport(Map<String, Object?> draft) async {
     final json = await _request('POST', '/reports', body: draft);
-    return ItemReport.fromJson(json['report'] as Map<String, dynamic>);
+    final report = ItemReport.fromJson(json['report'] as Map<String, dynamic>);
+    reportPublicationCount.value++;
+    return report;
   }
 
   Future<Map<String, dynamic>> getReportDetails(String id) =>

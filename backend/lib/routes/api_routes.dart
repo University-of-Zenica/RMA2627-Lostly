@@ -110,6 +110,19 @@ class ApiRoutes {
         (request) => reportController.flagPotentialTheft(request, reportId),
       )(request),
     );
+    router.post(
+      '/api/reports/<id>/incidents',
+      (Request request, String id) => _protected(
+        (request) => reportController.createIncident(request, id),
+      )(request),
+    );
+    router.get('/api/incidents', _protected(reportController.incidents));
+    router.get(
+      '/api/incidents/<id>',
+      (Request request, String id) => _protected(
+        (request) => reportController.incidents(request, id),
+      )(request),
+    );
     router.get('/api/conversations', _protected(chatController.list));
     router.post('/api/conversations', _protected(chatController.open));
     router.get(

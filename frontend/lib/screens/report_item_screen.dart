@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../app/language.dart';
 import '../components/profile_surface.dart';
 import '../models/item_report.dart';
+import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'profile_screen.dart';
@@ -418,19 +419,22 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                 ? context.tr('Zatvori', 'Close')
                 : context.tr('Nazad', 'Back'),
           ),
-          title: Text(
-            titles[_step],
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
-          ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 20),
-              child: Text(
-                context.tr('Korak ${_step + 1} od 4', 'Step ${_step + 1} of 4'),
-                style: TextStyle(color: context.panelMuted),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                titles[_step],
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-          ],
+              Text(
+                context.tr('Korak ${_step + 1} od 4', 'Step ${_step + 1} of 4'),
+                style: TextStyle(fontSize: 13, color: context.panelMuted),
+              ),
+            ],
+          ),
         ),
         body: SafeArea(
           top: false,
@@ -1443,14 +1447,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextButton(
-                onPressed: _back,
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                child: Text(context.tr('Nazad na početnu', 'Back to home')),
-              ),
+              const ReportSuccessHomeAction(foregroundColor: Colors.white),
             ],
           ),
         ),

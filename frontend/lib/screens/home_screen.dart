@@ -74,6 +74,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _api = widget.apiService ?? LostlyApiService.shared;
+    _api.reportPublicationCount.addListener(_reportPublished);
     _user = widget.user;
     _reload();
   }
@@ -114,6 +115,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool _oldestFirst = false;
+  void _reportPublished() => setState(_reload);
+
   void _reload() {
     _reports = _api.getReports(oldest: _oldestFirst, city: _city);
     _matches = _api.getMatchSummary();
@@ -121,6 +124,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _api.reportPublicationCount.removeListener(_reportPublished);
     _queryController.dispose();
     super.dispose();
   }
@@ -395,19 +399,9 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final published = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
-          );
-          if (published == true && mounted) {
-            final reports = _api.getReports(oldest: _oldestFirst, city: _city);
-            final matches = _api.getMatchSummary();
-            setState(() {
-              _reports = reports;
-              _matches = matches;
-            });
-          }
-        },
+        onPressed: () => Navigator.of(context).push<bool>(
+          MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
+        ),
         backgroundColor: LostlyColors.signal,
         foregroundColor: LostlyColors.graphite,
         icon: const Icon(Icons.add),

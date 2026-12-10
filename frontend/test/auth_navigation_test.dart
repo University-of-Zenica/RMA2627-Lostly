@@ -331,6 +331,26 @@ void main() {
           );
           expect(find.text(english ? 'Brown' : 'Smeđa'), findsOneWidget);
           expect(
+            find.byTooltip(english ? 'Share report' : 'Podijeli prijavu'),
+            findsOneWidget,
+          );
+          await tester.tap(find.byIcon(Icons.more_vert));
+          await tester.pumpAndSettle();
+          expect(
+            find.text(english ? 'Copy report code' : 'Kopiraj šifru'),
+            findsOneWidget,
+          );
+          await tester.tap(
+            find.text(english ? 'Report a problem' : 'Prijavi problem'),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.text(english ? 'Suspected theft' : 'Sumnja na krađu'),
+            findsOneWidget,
+          );
+          await tester.tapAt(const Offset(10, 10));
+          await tester.pumpAndSettle();
+          expect(
             find.text(english ? 'Member since 2025' : 'Član od 2025.'),
             findsOneWidget,
           );

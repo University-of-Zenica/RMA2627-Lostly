@@ -1,6 +1,8 @@
 import 'item_details_screen.dart';
 import 'map_screen.dart';
 import '../app/language.dart';
+import 'incident_receipt.dart';
+import 'incident_screen.dart';
 
 import 'package:flutter/material.dart';
 
@@ -288,10 +290,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           'Safety reports',
                         ),
                         value: data.summary.incidents,
-                        onTap: () => _showProfileList(
-                          context.tr('Sigurnosne prijave', 'Safety reports'),
-                          data.summary.incidentTitles,
-                        ),
+                        onTap: () =>
+                            openSafetyReports(context, widget.apiService),
                       ),
                     ),
                   ],
@@ -746,24 +746,10 @@ class _MyReportScreenState extends State<MyReportScreen> {
     }
   }
 
-  Future<void> _flagPotentialTheft() async {
-    setState(() => _isSubmitting = true);
-    try {
-      await widget.apiService.flagPotentialTheft(_report.id);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Prijava je označena za provjeru.',
-              'The report was flagged for review.',
-            ),
-          ),
-        );
-      }
-    } on LostlyApiException catch (error) {
-      if (mounted) _showError(error.message);
-    } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+  Future<void> _reportProblem() async {
+    if (await reportProblem(context, widget.apiService, _report) == true &&
+        mounted) {
+      Navigator.pop(context, true);
     }
   }
 
@@ -1017,14 +1003,14 @@ class _MyReportScreenState extends State<MyReportScreen> {
                     ),
                   ),
                   TextButton.icon(
-                    onPressed: _isSubmitting ? null : _flagPotentialTheft,
+                    onPressed: _isSubmitting ? null : _reportProblem,
                     icon: Icon(
                       Icons.shield_outlined,
                       color: Theme.of(context).colorScheme.error,
                     ),
                     label: LocalizedText(
-                      'Označi kao potencijalno ukradeno',
-                      'Flag as potentially stolen',
+                      'Prijavi problem',
+                      'Report a problem',
                       style: TextStyle(
                         color: Theme.of(context).colorScheme.error,
                         fontWeight: FontWeight.w600,
