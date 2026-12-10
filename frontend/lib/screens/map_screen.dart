@@ -33,6 +33,8 @@ class _MapScreenState extends State<MapScreen> {
   String? _selectedId;
   SearchFilters _filters = const SearchFilters();
   final _search = TextEditingController();
+  final _map = MapController();
+  bool _detailedMap = false;
 
   LostlyApiService get api => widget.api;
   LostlyUser get user => widget.user;
@@ -41,15 +43,34 @@ class _MapScreenState extends State<MapScreen> {
   void initState() {
     super.initState();
     _load();
-    // Kad stigne lokacija telefona, prijave i udaljenost se računaju od nje.
-    api.locate().then((point) {
-      if (mounted && point != null) _load();
-    });
+    _locate();
+  }
+
+  /// Centrira mapu na telefon; prijave i udaljenost se tad računaju od njega.
+  Future<void> _locate({bool requestPermission = false}) async {
+    final point = await api.locate(requestPermission: requestPermission);
+    if (!mounted) return;
+    if (point != null) {
+      _map.move(point, 15.5);
+      await _load();
+    } else if (requestPermission) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.tr(
+              'Lokacija nije dostupna. Provjerite dozvole i postavke.',
+              'Location is unavailable. Check permissions and settings.',
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
     _search.dispose();
+    _map.dispose();
     super.dispose();
   }
 
@@ -223,6 +244,7 @@ class _MapScreenState extends State<MapScreen> {
     body: Stack(
       children: [
         FlutterMap(
+          mapController: _map,
           options: MapOptions(
             initialCenter:
                 api.searchLocation ??
@@ -234,13 +256,21 @@ class _MapScreenState extends State<MapScreen> {
           ),
           children: [
             TileLayer(
-              urlTemplate:
-                  'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-              retinaMode: RetinaMode.isHighDensity(context),
+              urlTemplate: _detailedMap
+                  ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+                  : 'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+              retinaMode: !_detailedMap && RetinaMode.isHighDensity(context),
               userAgentPackageName: 'ba.lostly.app',
             ),
             MarkerLayer(
               markers: [
+                if (api.searchLocation case final point?)
+                  Marker(
+                    point: point,
+                    width: 48,
+                    height: 48,
+                    child: const _LocationDot(),
+                  ),
                 // Označeni pin se crta zadnji da bude iznad ostalih.
                 for (final report in _visible)
                   if (report.id != _selected?.id) _marker(report),
@@ -254,17 +284,39 @@ class _MapScreenState extends State<MapScreen> {
           ],
         ),
         SafeArea(child: _toolbar()),
-        if (_selected case final report?)
-          Positioned(
-            left: 12,
-            right: 12,
-            bottom: 12,
-            child: _ReportTag(
-              report: report,
-              location: api.searchLocation,
-              onOpen: () => _openDetails(report),
-            ),
+        Positioned(
+          left: 12,
+          right: 12,
+          bottom: 12,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _MapButton(
+                icon: Icons.layers_outlined,
+                tooltip: context.tr(
+                  'Promijeni izgled mape',
+                  'Change map style',
+                ),
+                onPressed: () => setState(() => _detailedMap = !_detailedMap),
+              ),
+              const SizedBox(height: 10),
+              _MapButton(
+                icon: Icons.my_location,
+                tooltip: context.tr('Moja lokacija', 'My location'),
+                onPressed: () => _locate(requestPermission: true),
+              ),
+              if (_selected case final report?) ...[
+                const SizedBox(height: 12),
+                _ReportTag(
+                  report: report,
+                  location: api.searchLocation,
+                  onOpen: () => _openDetails(report),
+                ),
+              ],
+            ],
           ),
+        ),
       ],
     ),
     bottomNavigationBar: LostlyNavigation(
@@ -286,51 +338,97 @@ class _MapSearchBar extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onFilters;
 
-  Widget _surface(BuildContext context, Widget child) => Material(
-    color: context.panelColor,
-    elevation: 3,
-    borderRadius: BorderRadius.circular(18),
-    child: SizedBox(height: 56, child: child),
-  );
-
   @override
   Widget build(BuildContext context) => Row(
     children: [
       Expanded(
-        child: _surface(
-          context,
-          TextField(
-            controller: controller,
-            textInputAction: TextInputAction.search,
-            textAlignVertical: TextAlignVertical.center,
-            onSubmitted: (_) => onSearch(),
-            expands: true,
-            maxLines: null,
-            decoration: InputDecoration(
-              hintText: context.tr('Traži u ovom području', 'Search this area'),
-              prefixIcon: const Icon(Icons.search),
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
+        child: Material(
+          color: context.panelColor,
+          elevation: 3,
+          borderRadius: BorderRadius.circular(18),
+          child: SizedBox(
+            height: 56,
+            child: TextField(
+              controller: controller,
+              textInputAction: TextInputAction.search,
+              textAlignVertical: TextAlignVertical.center,
+              onSubmitted: (_) => onSearch(),
+              expands: true,
+              maxLines: null,
+              decoration: InputDecoration(
+                hintText: context.tr(
+                  'Traži u ovom području',
+                  'Search this area',
+                ),
+                prefixIcon: const Icon(Icons.search),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+              ),
             ),
           ),
         ),
       ),
       const SizedBox(width: 12),
-      _surface(
-        context,
-        SizedBox(
-          width: 56,
-          child: IconButton(
-            tooltip: context.tr('Filteri', 'Filters'),
-            onPressed: onFilters,
-            icon: const Icon(Icons.tune),
-          ),
-        ),
+      _MapButton(
+        icon: Icons.tune,
+        tooltip: context.tr('Filteri', 'Filters'),
+        onPressed: onFilters,
       ),
     ],
+  );
+}
+
+class _MapButton extends StatelessWidget {
+  const _MapButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: context.panelColor,
+    elevation: 3,
+    borderRadius: BorderRadius.circular(18),
+    child: SizedBox.square(
+      dimension: 56,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: onPressed,
+        icon: Icon(icon),
+      ),
+    ),
+  );
+}
+
+/// Plava tačka koja pokazuje gdje je korisnik.
+class _LocationDot extends StatelessWidget {
+  const _LocationDot();
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: LostlyColors.info.withValues(alpha: 0.2),
+      shape: BoxShape.circle,
+    ),
+    child: Center(
+      child: Container(
+        width: 22,
+        height: 22,
+        decoration: BoxDecoration(
+          color: LostlyColors.info,
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white, width: 4),
+        ),
+      ),
+    ),
   );
 }
 

@@ -21,6 +21,7 @@ abstract final class LostlyColors {
   static const lostSoft = Color(0xFFFCE3DC);
   static const lost = Color(0xFFD63F22);
   static const found = Color(0xFF087A5C);
+  static const info = Color(0xFF2457C5);
   static const canvas = Color(0xFFECEFF0);
   static const white = Color(0xFFFFFFFF);
   static const text = Color(0xFF17191B);
