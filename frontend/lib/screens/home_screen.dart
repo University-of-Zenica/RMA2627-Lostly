@@ -16,6 +16,7 @@ import '../app/language.dart';
 import '../components/report_photo.dart';
 import 'profile_screen.dart';
 import 'item_details_screen.dart';
+import 'map_screen.dart';
 import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -125,7 +126,6 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _openResults({
-    bool map = false,
     SearchFilters filters = const SearchFilters(),
   }) async {
     final query = _queryController.text.trim();
@@ -137,7 +137,6 @@ class _HomeScreenState extends State<HomeScreen> {
           user: _user,
           query: query,
           filters: _withCity(filters),
-          showMap: map,
         ),
       ),
     );
@@ -159,6 +158,15 @@ class _HomeScreenState extends State<HomeScreen> {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => ProfileScreen(user: _user, apiService: _api),
+      ),
+    );
+    await _refreshHome();
+  }
+
+  Future<void> _openMap() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => MapScreen(api: _api, user: _user),
       ),
     );
     await _refreshHome();
@@ -414,10 +422,7 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedIndex: 0,
         onDestinationSelected: (index) {
           if (index == 1) {
-            _openResults(
-              map: true,
-              filters: const SearchFilters(radiusKm: null),
-            );
+            _openMap();
           } else if (index == 2) {
             _openResults(
               filters: const SearchFilters(myGroups: true, radiusKm: null),
