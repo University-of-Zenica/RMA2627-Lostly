@@ -1207,7 +1207,7 @@ class _ItemPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final icon = _categoryIcon(report.category);
+    final icon = categoryIcon(report.category);
 
     return Container(
       width: size,
@@ -1482,7 +1482,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                           children: [
                             for (final category in snapshot.data!)
                               FilterChip(
-                                avatar: Icon(_categoryIcon(category), size: 16),
+                                avatar: Icon(categoryIcon(category), size: 16),
                                 label: Text(context.categoryLabel(category)),
                                 selected: _filters.category == category,
                                 onSelected: (_) => _change(
@@ -1766,7 +1766,7 @@ class _InlineError extends StatelessWidget {
   );
 }
 
-IconData _categoryIcon(String category) => switch (category) {
+IconData categoryIcon(String category) => switch (category) {
   'Ključevi' => Icons.key,
   'Telefoni i elektronika' => Icons.phone_iphone,
   'Dokumenti' => Icons.badge_outlined,
