@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../app/language.dart';
+import '../components/profile_surface.dart';
 import '../config/config.dart';
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
@@ -29,6 +30,8 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   List<ItemReport> _reports = [];
   String? _selectedId;
+  SearchFilters _filters = const SearchFilters();
+  final _search = TextEditingController();
 
   LostlyApiService get api => widget.api;
   LostlyUser get user => widget.user;
@@ -39,9 +42,18 @@ class _MapScreenState extends State<MapScreen> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     try {
-      final reports = await api.getReports();
+      // Učitavaju se obje vrste da oba čipa imaju tačan broj.
+      final reports = await _filters
+          .copyWith(clearStatus: true)
+          .search(api, _search.text.trim());
       if (mounted) setState(() => _reports = reports);
     } on LostlyApiException catch (error) {
       if (!mounted) return;
@@ -49,6 +61,95 @@ class _MapScreenState extends State<MapScreen> {
           .showSnackBar(SnackBar(content: Text(error.message)));
     }
   }
+
+  Future<void> _openFilters() async {
+    FocusScope.of(context).unfocus();
+    final filters = await showSearchFilters(
+      context,
+      api,
+      _search.text.trim(),
+      _filters,
+    );
+    if (!mounted || filters == null) return;
+    setState(() => _filters = filters);
+    await _load();
+  }
+
+  bool _shows(String type) =>
+      _filters.status == null || _filters.status == type;
+
+  /// Gasi jednu vrstu, a ako je već samo jedna upaljena, pali obje.
+  void _toggle(String type) => setState(() {
+    final other = type == 'LOST' ? 'FOUND' : 'LOST';
+    _filters = _filters.status == null
+        ? _filters.copyWith(status: other)
+        : _filters.copyWith(clearStatus: true);
+  });
+
+  Widget _statusChip(String type, String label, Color color) {
+    final count = _reports.where((r) => r.type == type).length;
+    return FilterChip(
+      avatar: Icon(Icons.circle, size: 12, color: color),
+      label: Text('$label $count'),
+      selected: _shows(type),
+      showCheckmark: false,
+      selectedColor: LostlyColors.graphite,
+      backgroundColor: context.panelColor,
+      labelStyle: TextStyle(
+        color: _shows(type) ? Colors.white : context.panelText,
+        fontWeight: FontWeight.w700,
+      ),
+      onSelected: (_) => _toggle(type),
+    );
+  }
+
+  Widget _toolbar() => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _MapSearchBar(
+          controller: _search,
+          onSearch: _load,
+          onFilters: _openFilters,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            _statusChip(
+              'LOST',
+              context.tr('Izgubljeno', 'Lost'),
+              LostlyColors.lost,
+            ),
+            _statusChip(
+              'FOUND',
+              context.tr('Pronađeno', 'Found'),
+              LostlyColors.found,
+            ),
+            ActionChip(
+              avatar: Icon(
+                Icons.near_me_outlined,
+                size: 18,
+                color: context.panelText,
+              ),
+              label: Text(
+                _filters.radiusKm == null
+                    ? context.tr('Sve', 'All')
+                    : formatRadius(_filters.radiusKm!),
+              ),
+              backgroundColor: context.panelColor,
+              labelStyle: TextStyle(
+                color: context.panelText,
+                fontWeight: FontWeight.w700,
+              ),
+              onPressed: _openFilters,
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 
   /// Prvi dodir označi pin, drugi otvara detalje.
   Future<void> _tapPin(ItemReport report) async {
@@ -104,32 +205,42 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    body: FlutterMap(
-      options: MapOptions(
-        initialCenter:
-            api.searchLocation ??
-            const LatLng(AppConfig.searchLatitude, AppConfig.searchLongitude),
-        initialZoom: 15.5,
-      ),
+    body: Stack(
       children: [
-        TileLayer(
-          urlTemplate:
-              'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-          retinaMode: RetinaMode.isHighDensity(context),
-          userAgentPackageName: 'ba.lostly.app',
-        ),
-        MarkerLayer(
-          markers: [
-            // Označeni pin se crta zadnji da bude iznad ostalih.
-            for (final report in [
-              ..._reports.where((r) => r.id != _selectedId),
-              ..._reports.where((r) => r.id == _selectedId),
-            ])
-              if (report.latitude != null && report.longitude != null)
-                _marker(report),
+        FlutterMap(
+          options: MapOptions(
+            initialCenter:
+                api.searchLocation ??
+                const LatLng(
+                  AppConfig.searchLatitude,
+                  AppConfig.searchLongitude,
+                ),
+            initialZoom: 15.5,
+          ),
+          children: [
+            TileLayer(
+              urlTemplate:
+                  'https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+              retinaMode: RetinaMode.isHighDensity(context),
+              userAgentPackageName: 'ba.lostly.app',
+            ),
+            MarkerLayer(
+              markers: [
+                // Označeni pin se crta zadnji da bude iznad ostalih.
+                for (final report in [
+                  ..._reports.where((r) => r.id != _selectedId),
+                  ..._reports.where((r) => r.id == _selectedId),
+                ])
+                  if (_shows(report.type) &&
+                      report.latitude != null &&
+                      report.longitude != null)
+                    _marker(report),
+              ],
+            ),
+            SimpleAttributionLayer.singleLink(text: '© OpenStreetMap, © CARTO'),
           ],
         ),
-        SimpleAttributionLayer.singleLink(text: '© OpenStreetMap, © CARTO'),
+        SafeArea(child: _toolbar()),
       ],
     ),
     bottomNavigationBar: LostlyNavigation(
@@ -137,6 +248,65 @@ class _MapScreenState extends State<MapScreen> {
       selectedIndex: 1,
       onDestinationSelected: _navigate,
     ),
+  );
+}
+
+class _MapSearchBar extends StatelessWidget {
+  const _MapSearchBar({
+    required this.controller,
+    required this.onSearch,
+    required this.onFilters,
+  });
+
+  final TextEditingController controller;
+  final VoidCallback onSearch;
+  final VoidCallback onFilters;
+
+  Widget _surface(BuildContext context, Widget child) => Material(
+    color: context.panelColor,
+    elevation: 3,
+    borderRadius: BorderRadius.circular(18),
+    child: SizedBox(height: 56, child: child),
+  );
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: _surface(
+          context,
+          TextField(
+            controller: controller,
+            textInputAction: TextInputAction.search,
+            textAlignVertical: TextAlignVertical.center,
+            onSubmitted: (_) => onSearch(),
+            expands: true,
+            maxLines: null,
+            decoration: InputDecoration(
+              hintText: context.tr('Traži u ovom području', 'Search this area'),
+              prefixIcon: const Icon(Icons.search),
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(width: 12),
+      _surface(
+        context,
+        SizedBox(
+          width: 56,
+          child: IconButton(
+            tooltip: context.tr('Filteri', 'Filters'),
+            onPressed: onFilters,
+            icon: const Icon(Icons.tune),
+          ),
+        ),
+      ),
+    ],
   );
 }
 

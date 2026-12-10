@@ -187,15 +187,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openFilters() async {
     FocusScope.of(context).unfocus();
-    final filters = await showModalBottomSheet<SearchFilters>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _SearchFiltersSheet(
-        api: _api,
-        query: _queryController.text.trim(),
-        initialFilters: _withCity(const SearchFilters()),
-      ),
+    final filters = await showSearchFilters(
+      context,
+      _api,
+      _queryController.text.trim(),
+      _withCity(const SearchFilters()),
     );
     if (!mounted) return;
     if (filters == null) {
@@ -576,15 +572,11 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
 
   Future<void> _showFilters() async {
     FocusScope.of(context).unfocus();
-    final filters = await showModalBottomSheet<SearchFilters>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _SearchFiltersSheet(
-        api: widget.api,
-        query: _searchInput.text.trim(),
-        initialFilters: _filters,
-      ),
+    final filters = await showSearchFilters(
+      context,
+      widget.api,
+      _searchInput.text.trim(),
+      _filters,
     );
     if (!mounted) return;
     if (filters == null) {
@@ -684,7 +676,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                     ),
                   if (_filters.radiusKm != null)
                     _ActiveFilterChip(
-                      label: _formatRadius(_filters.radiusKm!),
+                      label: formatRadius(_filters.radiusKm!),
                       onRemove: () => _changeFilters(
                         (filters) => filters.copyWith(clearRadius: true),
                       ),
@@ -732,8 +724,8 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                                           if (_filters.radiusKm != null)
                                             TextSpan(
                                               text: context.tr(
-                                                'u krugu od ${_formatRadius(_filters.radiusKm!)}',
-                                                'within ${_formatRadius(_filters.radiusKm!)}',
+                                                'u krugu od ${formatRadius(_filters.radiusKm!)}',
+                                                'within ${formatRadius(_filters.radiusKm!)}',
                                               ),
                                               style: TextStyle(
                                                 color: context.panelMuted,
@@ -1233,6 +1225,20 @@ class _ItemPlaceholder extends StatelessWidget {
   }
 }
 
+/// Otvara filtere; vraća null ako korisnik odustane.
+Future<SearchFilters?> showSearchFilters(
+  BuildContext context,
+  LostlyApiService api,
+  String query,
+  SearchFilters filters,
+) => showModalBottomSheet<SearchFilters>(
+  context: context,
+  isScrollControlled: true,
+  backgroundColor: Colors.transparent,
+  builder: (_) =>
+      _SearchFiltersSheet(api: api, query: query, initialFilters: filters),
+);
+
 class _SearchFiltersSheet extends StatefulWidget {
   const _SearchFiltersSheet({
     required this.api,
@@ -1614,8 +1620,8 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                           _filters.radiusKm == null
                               ? context.tr('Bez ograničenja', 'Any distance')
                               : context.tr(
-                                  'U krugu od ${_formatRadius(_filters.radiusKm!)}',
-                                  'Within ${_formatRadius(_filters.radiusKm!)}',
+                                  'U krugu od ${formatRadius(_filters.radiusKm!)}',
+                                  'Within ${formatRadius(_filters.radiusKm!)}',
                                 ),
                         ),
                       ],
@@ -1787,7 +1793,7 @@ String _locationTag(ItemReport r) {
       : letters.substring(0, letters.length.clamp(0, 3));
 }
 
-String _formatRadius(double kilometers) => kilometers < 1
+String formatRadius(double kilometers) => kilometers < 1
     ? '${(kilometers * 1000).round()} m'
     : '${kilometers.toStringAsFixed(kilometers % 1 == 0 ? 0 : 1)} km';
 
