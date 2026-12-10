@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../app/language.dart';
 import '../components/profile_surface.dart';
+import '../components/report_photo.dart';
 import '../config/config.dart';
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
@@ -40,6 +41,10 @@ class _MapScreenState extends State<MapScreen> {
   void initState() {
     super.initState();
     _load();
+    // Kad stigne lokacija telefona, prijave i udaljenost se računaju od nje.
+    api.locate().then((point) {
+      if (mounted && point != null) _load();
+    });
   }
 
   @override
@@ -151,12 +156,18 @@ class _MapScreenState extends State<MapScreen> {
     ),
   );
 
-  /// Prvi dodir označi pin, drugi otvara detalje.
-  Future<void> _tapPin(ItemReport report) async {
-    if (_selectedId != report.id) {
-      setState(() => _selectedId = report.id);
-      return;
-    }
+  /// Prijave koje imaju lokaciju i nisu sakrivene čipom.
+  List<ItemReport> get _visible => [
+    for (final r in _reports)
+      if (_shows(r.type) && r.latitude != null && r.longitude != null) r,
+  ];
+
+  /// Označena prijava, a dok korisnik ne odabere pin to je najnovija.
+  ItemReport? get _selected =>
+      _visible.where((r) => r.id == _selectedId).firstOrNull ??
+      _visible.firstOrNull;
+
+  Future<void> _openDetails(ItemReport report) async {
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
@@ -167,7 +178,8 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Marker _marker(ItemReport report) {
-    final size = report.id == _selectedId ? 60.0 : 44.0;
+    final selected = report.id == _selected?.id;
+    final size = selected ? 60.0 : 44.0;
     return Marker(
       point: LatLng(report.latitude!, report.longitude!),
       // Kvadrat okrenut za 45° zauzima dijagonalu, a vrh pokazuje na lokaciju.
@@ -175,7 +187,10 @@ class _MapScreenState extends State<MapScreen> {
       height: size * sqrt2,
       alignment: Alignment.topCenter,
       child: GestureDetector(
-        onTap: () => _tapPin(report),
+        // Prvi dodir označi pin, drugi otvara detalje.
+        onTap: () => selected
+            ? _openDetails(report)
+            : setState(() => _selectedId = report.id),
         child: Tooltip(
           message: report.title,
           child: _MapPin(report: report, size: size),
@@ -227,20 +242,29 @@ class _MapScreenState extends State<MapScreen> {
             MarkerLayer(
               markers: [
                 // Označeni pin se crta zadnji da bude iznad ostalih.
-                for (final report in [
-                  ..._reports.where((r) => r.id != _selectedId),
-                  ..._reports.where((r) => r.id == _selectedId),
-                ])
-                  if (_shows(report.type) &&
-                      report.latitude != null &&
-                      report.longitude != null)
-                    _marker(report),
+                for (final report in _visible)
+                  if (report.id != _selected?.id) _marker(report),
+                if (_selected case final report?) _marker(report),
               ],
             ),
-            SimpleAttributionLayer.singleLink(text: '© OpenStreetMap, © CARTO'),
+            SimpleAttributionLayer.singleLink(
+              text: '© OpenStreetMap, © CARTO',
+              alignment: Alignment.centerLeft,
+            ),
           ],
         ),
         SafeArea(child: _toolbar()),
+        if (_selected case final report?)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: _ReportTag(
+              report: report,
+              location: api.searchLocation,
+              onOpen: () => _openDetails(report),
+            ),
+          ),
       ],
     ),
     bottomNavigationBar: LostlyNavigation(
@@ -357,4 +381,191 @@ class _MapPin extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Kartica označene prijave u obliku privjesnice.
+class _ReportTag extends StatelessWidget {
+  const _ReportTag({
+    required this.report,
+    required this.location,
+    required this.onOpen,
+  });
+
+  final ItemReport report;
+  final LatLng? location;
+  final VoidCallback onOpen;
+
+  /// Udaljenost od korisnika, a bez njegove lokacije od centra grada.
+  String _distance(BuildContext context) {
+    const centre = LatLng(AppConfig.searchLatitude, AppConfig.searchLongitude);
+    final metres = const Distance()(
+      location ?? centre,
+      LatLng(report.latitude!, report.longitude!),
+    );
+    final value = metres < 1000
+        ? '${metres.round()} m'
+        : '${(metres / 1000).toStringAsFixed(1)} km';
+    return location == null
+        ? context.tr('$value od centra', '$value from the centre')
+        : context.tr('$value od vas', '$value from you');
+  }
+
+  Widget _hole(BuildContext context) =>
+      CircleAvatar(radius: 7, backgroundColor: context.pageCanvas);
+
+  @override
+  Widget build(BuildContext context) {
+    final muted = TextStyle(color: context.panelMuted);
+    return Material(
+      color: context.panelColor,
+      elevation: 6,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 14, 16, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _hole(context),
+                  const SizedBox(width: 10),
+                  _photo(),
+                  const SizedBox(width: 14),
+                  Expanded(child: _info(context)),
+                ],
+              ),
+            ),
+            // Perforacija s rupicama na krajevima.
+            Row(
+              children: [
+                _hole(context),
+                Expanded(
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < 40; i++)
+                        Expanded(
+                          child: Container(
+                            height: 1.5,
+                            margin: const EdgeInsets.symmetric(horizontal: 1.5),
+                            color: context.panelOutline,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                _hole(context),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(34, 8, 12, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.directions_walk, color: context.panelMuted),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(_distance(context), style: muted)),
+                  Text(
+                    context.tr('Pogledaj', 'View'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _photo() => ClipRRect(
+    borderRadius: BorderRadius.circular(14),
+    child: Container(
+      width: 84,
+      height: 84,
+      color: LostlyColors.graphite,
+      child: ReportPhoto(
+        url: report.photoUrl,
+        placeholder: Icon(
+          categoryIcon(report.category),
+          color: Colors.white70,
+          size: 36,
+        ),
+      ),
+    ),
+  );
+
+  Widget _info(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: report.isFound ? LostlyColors.found : LostlyColors.lost,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              report.isFound
+                  ? context.tr('PRONAĐENO', 'FOUND')
+                  : context.tr('IZGUBLJENO', 'LOST'),
+              style: const TextStyle(
+                color: Colors.white,
+                fontFamily: 'Barlow Condensed',
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
+          Text(
+            timeAgo(context, report.createdAt),
+            style: TextStyle(color: context.panelMuted, fontSize: 13),
+          ),
+        ],
+      ),
+      const SizedBox(height: 6),
+      Text(
+        report.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: context.pageCanvas,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              locationTag(report),
+              style: const TextStyle(
+                fontFamily: 'Barlow Condensed',
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              report.location ?? report.category,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: context.panelMuted),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
 }

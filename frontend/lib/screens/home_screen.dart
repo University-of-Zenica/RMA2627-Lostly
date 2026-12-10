@@ -1067,7 +1067,7 @@ class _ReportCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            _timeAgo(context, report.createdAt),
+                            timeAgo(context, report.createdAt),
                             style: TextStyle(
                               color: context.panelMuted,
                               fontSize: 12,
@@ -1102,7 +1102,7 @@ class _ReportCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              _locationTag(report),
+                              locationTag(report),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w800,
                                 fontSize: 11,
@@ -1781,7 +1781,7 @@ IconData categoryIcon(String category) => switch (category) {
   'Ostalo' => Icons.category_outlined,
   _ => Icons.account_balance_wallet_outlined,
 };
-String _locationTag(ItemReport r) {
+String locationTag(ItemReport r) {
   final words = (r.location ?? '').trim().toUpperCase();
   if (words.startsWith('TRAMVAJSKA STANICA MARIJIN') ||
       words.startsWith('MARIJIN DVOR')) {
@@ -1811,7 +1811,7 @@ String _dateFilterLabel(BuildContext context, int days) => switch (days) {
   _ => context.tr('Zadnjih 30 dana', 'Last 30 days'),
 };
 
-String _timeAgo(BuildContext context, DateTime dateTime) {
+String timeAgo(BuildContext context, DateTime dateTime) {
   final difference = DateTime.now().difference(dateTime.toLocal());
   if (difference.inMinutes < 1) return context.tr('upravo', 'just now');
   if (difference.inMinutes < 60) {
