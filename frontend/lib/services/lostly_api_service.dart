@@ -14,6 +14,7 @@ import '../models/item_report.dart';
 import '../models/lostly_notification.dart';
 import '../models/lostly_settings.dart';
 import '../models/lostly_user.dart';
+import '../models/event_zone.dart';
 import 'device_location.dart';
 
 class LostlyApiException implements Exception {
@@ -311,6 +312,14 @@ class LostlyApiService {
   Future<List<String>> getCategories() async {
     final json = await _request('GET', '/categories');
     return (json['categories'] as List<dynamic>).cast<String>();
+  }
+
+  Future<List<EventZone>> getEvents() async {
+    final json = await _request('GET', '/events');
+    return [
+      for (final event in json['events'] as List<dynamic>)
+        EventZone.fromJson(event as Map<String, dynamic>),
+    ];
   }
 
   Future<List<String>> getGroups() async {

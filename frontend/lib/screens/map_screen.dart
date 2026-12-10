@@ -10,6 +10,7 @@ import '../components/report_photo.dart';
 import '../config/config.dart';
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
+import '../models/event_zone.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
@@ -19,10 +20,18 @@ import 'item_details_screen.dart';
 import 'profile_screen.dart';
 
 class MapScreen extends StatefulWidget {
-  const MapScreen({super.key, required this.api, required this.user});
+  const MapScreen({
+    super.key,
+    required this.api,
+    required this.user,
+    this.query = '',
+    this.filters = const SearchFilters(),
+  });
 
   final LostlyApiService api;
   final LostlyUser user;
+  final String query;
+  final SearchFilters filters;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -31,8 +40,9 @@ class MapScreen extends StatefulWidget {
 class _MapScreenState extends State<MapScreen> {
   List<ItemReport> _reports = [];
   String? _selectedId;
-  SearchFilters _filters = const SearchFilters();
-  final _search = TextEditingController();
+  List<EventZone> _events = [];
+  late SearchFilters _filters = widget.filters;
+  late final _search = TextEditingController(text: widget.query);
   final _map = MapController();
   bool _detailedMap = false;
 
@@ -43,7 +53,17 @@ class _MapScreenState extends State<MapScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadEvents();
     _locate();
+  }
+
+  Future<void> _loadEvents() async {
+    try {
+      final events = await api.getEvents();
+      if (mounted) setState(() => _events = events);
+    } on LostlyApiException {
+      // Mapa radi i bez zona; greške veze već prijavljuje _load.
+    }
   }
 
   /// Centrira mapu na telefon; prijave i udaljenost se tad računaju od njega.
@@ -198,6 +218,39 @@ class _MapScreenState extends State<MapScreen> {
     if (mounted && changed == true) await _load();
   }
 
+  /// Tačka na zadanoj udaljenosti i uglu od centra događaja.
+  LatLng _around(EventZone event, double bearing) => const Distance().offset(
+    LatLng(event.latitude, event.longitude),
+    event.radius,
+    bearing,
+  );
+
+  /// Isprekidani krug; flutter_map to podržava samo za poligone.
+  Polygon _zone(EventZone event) => Polygon(
+    points: [
+      for (var angle = 0.0; angle < 360; angle += 5) _around(event, angle),
+    ],
+    color: LostlyColors.info.withValues(alpha: 0.12),
+    borderColor: LostlyColors.info,
+    borderStrokeWidth: 2.5,
+    pattern: StrokePattern.dashed(segments: const [8, 6]),
+  );
+
+  /// Oznaka na vrhu zone.
+  Marker _zoneLabel(EventZone event) => Marker(
+    point: _around(event, 0),
+    width: 260,
+    height: 36,
+    child: Center(
+      child: _ZoneLabel(
+        text: context.tr(
+          '${event.name}, zona ${event.radius} m',
+          '${event.name}, ${event.radius} m zone',
+        ),
+      ),
+    ),
+  );
+
   Marker _marker(ItemReport report) {
     final selected = report.id == _selected?.id;
     final size = selected ? 60.0 : 44.0;
@@ -224,7 +277,10 @@ class _MapScreenState extends State<MapScreen> {
       Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
 
   void _navigate(int index) {
-    if (index == 0) Navigator.pop(context);
+    if (index == 0) {
+      Navigator.of(context)
+          .popUntil((route) => route.settings.name == '/home' || route.isFirst);
+    }
     if (index == 2) {
       _open(
         SearchResultsScreen(
@@ -262,8 +318,10 @@ class _MapScreenState extends State<MapScreen> {
               retinaMode: !_detailedMap && RetinaMode.isHighDensity(context),
               userAgentPackageName: 'ba.lostly.app',
             ),
+            PolygonLayer(polygons: [for (final event in _events) _zone(event)]),
             MarkerLayer(
               markers: [
+                for (final event in _events) _zoneLabel(event),
                 if (api.searchLocation case final point?)
                   Marker(
                     point: point,
@@ -427,6 +485,40 @@ class _LocationDot extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white, width: 4),
         ),
+      ),
+    ),
+  );
+}
+
+class _ZoneLabel extends StatelessWidget {
+  const _ZoneLabel({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    elevation: 2,
+    shape: const StadiumBorder(),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.track_changes, size: 18, color: LostlyColors.info),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: LostlyColors.info,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     ),
   );

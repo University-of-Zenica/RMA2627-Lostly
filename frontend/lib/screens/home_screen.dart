@@ -520,14 +520,12 @@ class SearchResultsScreen extends StatefulWidget {
     required this.user,
     required this.query,
     required this.filters,
-    this.showMap = false,
   });
 
   final LostlyApiService api;
   final LostlyUser user;
   final String query;
   final SearchFilters filters;
-  final bool showMap;
 
   @override
   State<SearchResultsScreen> createState() => _SearchResultsScreenState();
@@ -542,7 +540,6 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     super.dispose();
   }
 
-  late bool _map = widget.showMap;
   bool _oldest = false;
   late Future<List<ItemReport>> _reports;
 
@@ -589,6 +586,18 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     });
   }
 
+  /// Otvara mapu s istom pretragom i filterima.
+  void _openMap() => Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => MapScreen(
+        api: widget.api,
+        user: widget.user,
+        query: _searchInput.text.trim(),
+        filters: _filters,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -612,8 +621,9 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => setState(() => _map = !_map),
-                    icon: Icon(_map ? Icons.list : Icons.map_outlined),
+                    tooltip: context.tr('Mapa', 'Map'),
+                    onPressed: _openMap,
+                    icon: const Icon(Icons.map_outlined),
                   ),
                 ],
               ),
@@ -700,8 +710,6 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                             'No search results.',
                           ),
                         )
-                      : _map
-                      ? _ReportMap(reports: reports, api: widget.api)
                       : Column(
                           children: [
                             Padding(
@@ -782,12 +790,12 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
       ),
       bottomNavigationBar: LostlyNavigation(
         apiService: widget.api,
-        selectedIndex: _map ? 1 : 0,
+        selectedIndex: 0,
         onDestinationSelected: (index) {
           if (index == 0) {
             Navigator.pop(context);
           } else if (index == 1) {
-            setState(() => _map = true);
+            _openMap();
           } else if (index == 2) {
             _changeFilters((f) => f.copyWith(myGroups: true));
           } else if (index == 3) {
@@ -1836,70 +1844,6 @@ String timeAgo(BuildContext context, DateTime dateTime) {
 String _rangeLabel(BuildContext context, DateTimeRange range) {
   final format = MaterialLocalizations.of(context).formatCompactDate;
   return '${format(range.start)} – ${format(range.end)}';
-}
-
-class _ReportMap extends StatelessWidget {
-  const _ReportMap({required this.reports, required this.api});
-  final List<ItemReport> reports;
-  final LostlyApiService api;
-  @override
-  Widget build(BuildContext context) {
-    final points = [
-      for (final r in reports)
-        if (r.latitude != null && r.longitude != null)
-          LatLng(r.latitude!, r.longitude!),
-    ];
-    if (points.isEmpty) {
-      return Center(
-        child: Text(
-          context.tr(
-            'Nema predmeta sa lokacijom.',
-            'No items with a location.',
-          ),
-        ),
-      );
-    }
-    return FlutterMap(
-      options: MapOptions(
-        initialCenter: points.first,
-        initialZoom: 14,
-        initialCameraFit: points.toSet().length < 2
-            ? null
-            : CameraFit.coordinates(
-                coordinates: points,
-                padding: const EdgeInsets.all(42),
-                maxZoom: 16,
-              ),
-      ),
-      children: [
-        _mapTiles(),
-        MarkerLayer(
-          markers: [
-            for (final r in reports)
-              if (r.latitude != null && r.longitude != null)
-                Marker(
-                  point: LatLng(r.latitude!, r.longitude!),
-                  child: IconButton(
-                    padding: EdgeInsets.zero,
-                    tooltip: r.title,
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => ItemDetailsScreen(report: r, api: api),
-                      ),
-                    ),
-                    icon: Icon(
-                      Icons.location_on,
-                      color: r.isFound ? LostlyColors.found : LostlyColors.lost,
-                    ),
-                  ),
-                ),
-          ],
-        ),
-        SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
-      ],
-    );
-  }
 }
 
 TileLayer _mapTiles() => TileLayer(

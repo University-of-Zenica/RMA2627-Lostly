@@ -1,5 +1,5 @@
 import 'item_details_screen.dart';
-import 'home_screen.dart';
+import 'map_screen.dart';
 import '../app/language.dart';
 
 import 'package:flutter/material.dart';
@@ -376,13 +376,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) => SearchResultsScreen(
-                  api: widget.apiService,
-                  user: _user,
-                  query: '',
-                  filters: const SearchFilters(radiusKm: null),
-                  showMap: true,
-                ),
+                builder: (_) =>
+                    MapScreen(api: widget.apiService, user: _user),
               ),
             );
           }
