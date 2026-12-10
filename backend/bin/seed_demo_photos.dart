@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:lostly_api/backend.dart';
 import 'package:lostly_api/services/media_storage.dart';
+import 'package:lostly_api/services/report_match_scoring.dart';
 import 'package:postgres/postgres.dart';
 
 Future<void> main() async {
@@ -56,8 +57,9 @@ Future<void> seedDemoPhotos(Connection db) async {
         upsert: true,
       );
       await tx.execute(
-        'INSERT INTO item_photos (report_id,photo_url,position) VALUES (\$1,\$2,0)',
-        parameters: [id, path],
+        'INSERT INTO item_photos (report_id, photo_url, position, match_fingerprint) '
+        'VALUES (\$1, \$2, 0, \$3)',
+        parameters: [id, path, photoMatchFingerprint(bytes)],
       );
       return true;
     });

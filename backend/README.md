@@ -42,6 +42,25 @@ Authenticated account endpoints:
 The matching schema changes are applied by the ordered SQL migrations in
 `database/migrations/`.
 
+Publishing an open report compares it with open reports of the opposite type
+and the same category from other active users. Public reports and reports in
+public groups are eligible regardless of community. Private group reports and
+private report details are excluded from automatic matching.
+
+The score weighs occurrence time (25%), distance between reported areas (30%),
+public title and description (30%), and comparable photos (15%). Missing
+signals redistribute their weight. Candidates must be within 30 days and have
+supporting text or photo evidence. Photo comparison uses a low-resolution
+color fingerprint, so similar angles and framing work best. The API keeps up
+to 20 qualifying suggestions per publication and stores scores from 0 to 1.
+
+Run `dart run bin/backfill_report_matches.dart` from `backend/` after migrating
+to preview how many suggestions would be added for existing open lost reports.
+Add `--apply` to save suggestions. Existing match scores, requests, and
+conversations are preserved. Use `--apply --fingerprint-photos` to fingerprint
+eligible PNG and JPEG photos from inline data or Supabase item paths first.
+The backfill skips unreadable, oversized, and nearly uniform images.
+
 In PowerShell, generate a random key for the current terminal before running
 the server:
 

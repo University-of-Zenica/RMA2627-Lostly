@@ -5,6 +5,7 @@ import 'package:postgres/postgres.dart';
 
 import '../models/report_submission.dart';
 import '../services/media_storage.dart';
+import '../services/report_match_scoring.dart';
 
 class ReportRepository {
   ReportRepository(this._database, this._storage);
@@ -103,38 +104,15 @@ class ReportRepository {
           ).join();
           final path = 'items/$id/$suffix.png';
           uploaded.add(path);
-          await _storage.upload(
-            path,
-            base64Decode(photo as String),
-            contentType: 'image/png',
-          );
+          final bytes = base64Decode(photo as String);
+          await _storage.upload(path, bytes, contentType: 'image/png');
           await tx.execute(
-            'INSERT INTO item_photos (report_id, photo_url, position) VALUES (\$1, \$2, \$3)',
-            parameters: [id, path, index],
+            'INSERT INTO item_photos (report_id, photo_url, position, match_fingerprint) '
+            'VALUES (\$1, \$2, \$3, \$4)',
+            parameters: [id, path, index, photoMatchFingerprint(bytes)],
           );
         }
-        // Serialize matching so concurrent opposite reports see one another.
-        await tx.execute('SELECT pg_advisory_xact_lock(57201920)');
-        await tx.execute(
-          '''INSERT INTO matches (lost_report_id, found_report_id, similarity_score)
-        SELECT CASE WHEN r.type = 'LOST' THEN r.report_id ELSE other.report_id END,
-          CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE other.report_id END,
-          CASE WHEN LOWER(other.title) = LOWER(r.title) THEN .90
-               WHEN other.colors && r.colors THEN .78 ELSE .65 END
-        FROM item_reports r JOIN item_reports other ON other.category_id = r.category_id
-        LEFT JOIN groups g ON g.group_id = r.group_id
-        LEFT JOIN groups og ON og.group_id = other.group_id
-        WHERE r.report_id = \$1 AND other.type <> r.type AND other.status = 'OPEN'
-          AND other.user_id <> r.user_id
-          AND ((NOT COALESCE(g.is_private, FALSE) AND NOT COALESCE(og.is_private, FALSE))
-               OR r.group_id = other.group_id)
-          AND ABS(COALESCE(other.occurred_on, other.created_at::date) - r.occurred_on) <= 30
-          AND ABS(other.location_lat - r.location_lat) <= .045
-          AND ABS(other.location_lng - r.location_lng) <= .065
-        ORDER BY 3 DESC, other.created_at DESC LIMIT 20
-        ON CONFLICT (lost_report_id, found_report_id) DO NOTHING''',
-          parameters: [id],
-        );
+        await _createMatches(tx, id, apply: true);
         return true;
       });
     } catch (_) {
@@ -160,6 +138,121 @@ class ReportRepository {
       if (existing.isEmpty) return null;
     }
     return (await userReports(userId, reportId: id)).firstOrNull;
+  }
+
+  static const _matchEvidenceColumns = '''
+    r.report_id, r.type, r.title, r.description, r.location_name,
+    r.location_lat::float8, r.location_lng::float8, r.location_radius_m,
+    COALESCE(r.occurred_on, (r.created_at AT TIME ZONE 'UTC')::date)::text,
+    r.occurred_time,
+    ARRAY(SELECT match_fingerprint FROM item_photos p
+          WHERE p.report_id = r.report_id AND p.match_fingerprint IS NOT NULL
+          ORDER BY p.position, p.photo_id LIMIT 5)
+  ''';
+
+  static const _eligibleMatchReports = '''
+    FROM item_reports r JOIN users owner ON owner.user_id = r.user_id
+    LEFT JOIN groups visibility ON visibility.group_id = r.group_id
+  ''';
+
+  static const _matchEligibility = '''
+    r.status = 'OPEN' AND owner.is_active AND NOT COALESCE(visibility.is_private, FALSE)
+  ''';
+
+  ReportMatchEvidence _matchEvidence(ResultRow row) => ReportMatchEvidence(
+    title: row[2] as String,
+    description: row[3] as String?,
+    location: row[4] as String?,
+    latitude: row[5] as double?,
+    longitude: row[6] as double?,
+    radius: row[7] as int?,
+    date: DateTime.parse('${row[8]}T00:00:00Z'),
+    time: row[9] as String?,
+    photos: (row[10] as List)
+        .cast<String>()
+        .map(decodeMatchFingerprint)
+        .nonNulls
+        .toList(),
+  );
+
+  Future<int> _createMatches(
+    Session tx,
+    String reportId, {
+    required bool apply,
+  }) async {
+    // Serialize publication matching so concurrent opposite reports see each other.
+    if (apply) await tx.execute('SELECT pg_advisory_xact_lock(57201920)');
+    final source = await tx.execute(
+      '''SELECT $_matchEvidenceColumns
+        $_eligibleMatchReports WHERE r.report_id = \$1 AND $_matchEligibility''',
+      parameters: [reportId],
+    );
+    if (source.isEmpty) return 0;
+    final isLost = source.first[1] == 'LOST';
+    final evidence = _matchEvidence(source.first);
+    final candidates = await tx.execute(
+      '''SELECT $_matchEvidenceColumns,
+          EXISTS (
+            SELECT 1 FROM matches m
+            WHERE m.lost_report_id = CASE WHEN r.type = 'LOST' THEN r.report_id ELSE source.report_id END
+              AND m.found_report_id = CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE source.report_id END
+          )
+        $_eligibleMatchReports JOIN item_reports source ON source.report_id = \$1
+        WHERE $_matchEligibility
+          AND r.category_id = source.category_id AND r.type <> source.type
+          AND r.user_id <> source.user_id
+          AND COALESCE(r.occurred_on, (r.created_at AT TIME ZONE 'UTC')::date)
+            BETWEEN \$2::date - 30 AND \$2::date + 30
+          AND (r.location_lat IS NULL OR source.location_lat IS NULL
+            OR ABS(r.location_lat - source.location_lat) <= .10)''',
+      parameters: [reportId, source.first[8]],
+    );
+    final ranked =
+        [
+          for (final candidate in candidates)
+            (
+              candidate[0].toString(),
+              reportMatchScore(evidence, _matchEvidence(candidate)),
+              candidate[11] as bool,
+            ),
+        ]..sort((left, right) {
+          final scoreOrder = right.$2.compareTo(left.$2);
+          return scoreOrder == 0 ? left.$1.compareTo(right.$1) : scoreOrder;
+        });
+    final selected = [
+      for (final (candidateId, score, alreadyMatched) in ranked.take(20))
+        if (score >= matchScoreThreshold && !alreadyMatched)
+          {
+            'lost': isLost ? reportId : candidateId,
+            'found': isLost ? candidateId : reportId,
+            'score': score,
+          },
+    ];
+    if (!apply || selected.isEmpty) return selected.length;
+    final result = await tx.execute(
+      '''INSERT INTO matches (lost_report_id, found_report_id, similarity_score)
+        SELECT lost, found, score
+        FROM jsonb_to_recordset(\$1::jsonb) AS scored(lost uuid, found uuid, score numeric)
+        ON CONFLICT (lost_report_id, found_report_id) DO NOTHING''',
+      parameters: [jsonEncode(selected)],
+    );
+    return result.affectedRows;
+  }
+
+  Future<int> backfillMatches({required bool apply}) async {
+    final reports = await _database.execute(
+      '''SELECT r.report_id $_eligibleMatchReports
+        WHERE $_matchEligibility AND r.type = 'LOST'
+        ORDER BY r.created_at DESC, r.report_id''',
+    );
+    var total = 0;
+    for (final report in reports) {
+      final id = report[0].toString();
+      total += apply
+          ? await _database.runTx((tx) => _createMatches(tx, id, apply: true))
+          : await _createMatches(_database, id, apply: false);
+    }
+    return total;
   }
 
   Future<List<Map<String, Object?>>> searchReports({

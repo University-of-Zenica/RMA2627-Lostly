@@ -33,6 +33,33 @@ class MatchSummary {
   final String group;
 }
 
+class PersonalMatch {
+  const PersonalMatch({
+    required this.id,
+    required this.ownedReportTitle,
+    required this.candidateTitle,
+    required this.candidateType,
+    this.score,
+    this.location,
+  });
+
+  final String id;
+  final String ownedReportTitle;
+  final String candidateTitle;
+  final String candidateType;
+  final double? score;
+  final String? location;
+
+  factory PersonalMatch.fromJson(Map<String, dynamic> json) => PersonalMatch(
+    id: json['id'] as String,
+    ownedReportTitle: json['ownedReportTitle'] as String,
+    candidateTitle: json['title'] as String,
+    candidateType: json['candidateReportType'] as String,
+    score: (json['score'] as num?)?.toDouble(),
+    location: json['location'] as String?,
+  );
+}
+
 class ProfileSummary {
   const ProfileSummary({
     required this.communities,
@@ -376,6 +403,13 @@ class LostlyApiService {
       count: json['count'] as int,
       group: json['group'] as String,
     );
+  }
+
+  Future<List<PersonalMatch>> getPersonalMatches() async {
+    final json = await _request('GET', '/matches');
+    return (json['matches'] as List<dynamic>)
+        .map((match) => PersonalMatch.fromJson(match as Map<String, dynamic>))
+        .toList();
   }
 
   Future<List<ItemReport>> getMyReports() async {

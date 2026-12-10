@@ -61,7 +61,8 @@ class ApiRoutes {
       '/api/users/me/nearby-location',
       _protected(userSettingsController.updateNearbyLocation),
     );
-    router.get('/api/matches/summary', matchController.summary);
+    router.get('/api/matches/summary', _protected(matchController.summary));
+    router.get('/api/matches', _protected(matchController.list));
     router.get('/api/users/me/reports', _protected(reportController.mine));
     router.get('/api/users/me/summary', _protected(reportController.summary));
     router.get(

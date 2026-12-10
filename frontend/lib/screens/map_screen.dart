@@ -33,13 +33,15 @@ class MapScreen extends StatefulWidget {
     required this.api,
     required this.user,
     this.query = '',
-    this.filters = const SearchFilters(),
+    this.filters = const SearchFilters(radiusKm: null),
+    this.oldest = false,
   });
 
   final LostlyApiService api;
   final LostlyUser user;
   final String query;
   final SearchFilters filters;
+  final bool oldest;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -53,6 +55,7 @@ class _MapScreenState extends State<MapScreen> {
   late final _search = TextEditingController(text: widget.query);
   final _map = MapController();
   bool _detailedMap = false;
+  int _loadVersion = 0;
 
   LostlyApiService get api => widget.api;
   LostlyUser get user => widget.user;
@@ -74,13 +77,18 @@ class _MapScreenState extends State<MapScreen> {
     }
   }
 
-  /// Centrira mapu na telefon; prijave i udaljenost se tad računaju od njega.
   Future<void> _locate({bool requestPermission = false}) async {
+    final previous = api.searchLocation;
     final point = await api.locate(requestPermission: requestPermission);
     if (!mounted) return;
     if (point != null) {
-      _map.move(point, 15.5);
-      await _load();
+      setState(() {});
+      if (requestPermission) _map.move(point, 15.5);
+      if (_filters.radiusKm != null &&
+          _filters.center == null &&
+          previous != point) {
+        await _load(fit: !requestPermission);
+      }
     } else if (requestPermission) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -102,15 +110,43 @@ class _MapScreenState extends State<MapScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool fit = true}) async {
+    final version = ++_loadVersion;
     try {
-      // Učitavaju se obje vrste da oba čipa imaju tačan broj.
-      final reports = await _filters
-          .copyWith(clearStatus: true)
-          .search(api, _search.text.trim());
-      if (mounted) setState(() => _reports = reports);
+      final reports = await _filters.search(
+        api,
+        _search.text.trim(),
+        oldest: widget.oldest,
+      );
+      if (!mounted || version != _loadVersion) return;
+      setState(() {
+        _reports = [
+          for (final report in reports)
+            if (report.latitude != null && report.longitude != null) report,
+        ];
+      });
+      if (fit) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || version != _loadVersion) return;
+          final points = _reportsByPoint.keys.toList();
+          if (points.isEmpty) return;
+          final height = _map.camera.size.height;
+          _map.fitCamera(
+            CameraFit.coordinates(
+              coordinates: points,
+              padding: EdgeInsets.fromLTRB(
+                48,
+                min(144, height * .26),
+                48,
+                min(220, height * .35),
+              ),
+              maxZoom: 15.5,
+            ),
+          );
+        });
+      }
     } on LostlyApiException catch (error) {
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(error.message)));
     }
@@ -132,13 +168,15 @@ class _MapScreenState extends State<MapScreen> {
   bool _shows(String type) =>
       _filters.status == null || _filters.status == type;
 
-  /// Gasi jednu vrstu, a ako je već samo jedna upaljena, pali obje.
-  void _toggle(String type) => setState(() {
-    final other = type == 'LOST' ? 'FOUND' : 'LOST';
-    _filters = _filters.status == null
-        ? _filters.copyWith(status: other)
-        : _filters.copyWith(clearStatus: true);
-  });
+  void _toggle(String type) {
+    setState(() {
+      final other = type == 'LOST' ? 'FOUND' : 'LOST';
+      _filters = _filters.status == null
+          ? _filters.copyWith(status: other)
+          : _filters.copyWith(clearStatus: true);
+    });
+    _load();
+  }
 
   Widget _statusChip(String type, String label, Color color) {
     final count = _reports.where((r) => r.type == type).length;
@@ -147,7 +185,7 @@ class _MapScreenState extends State<MapScreen> {
     final ink = context.isDark ? LostlyColors.graphite : Colors.white;
     return FilterChip(
       avatar: Icon(Icons.circle, size: 12, color: color),
-      label: Text('$label $count'),
+      label: Text(_shows(type) ? '$label $count' : label),
       selected: _shows(type),
       showCheckmark: false,
       selectedColor: fill,
@@ -208,11 +246,17 @@ class _MapScreenState extends State<MapScreen> {
     ),
   );
 
-  /// Prijave koje imaju lokaciju i nisu sakrivene čipom.
-  List<ItemReport> get _visible => [
-    for (final r in _reports)
-      if (_shows(r.type) && r.latitude != null && r.longitude != null) r,
-  ];
+  List<ItemReport> get _visible =>
+      _reports.where((report) => _shows(report.type)).toList();
+
+  Map<LatLng, List<ItemReport>> get _reportsByPoint {
+    final groups = <LatLng, List<ItemReport>>{};
+    for (final report in _visible) {
+      final point = LatLng(report.latitude!, report.longitude!);
+      (groups[point] ??= []).add(report);
+    }
+    return groups;
+  }
 
   /// Označena prijava, a dok korisnik ne odabere pin to je najnovija.
   ItemReport? get _selected =>
@@ -226,7 +270,7 @@ class _MapScreenState extends State<MapScreen> {
         builder: (_) => ItemDetailsScreen(report: report, api: api),
       ),
     );
-    if (mounted && changed == true) await _load();
+    if (mounted && changed == true) await _load(fit: false);
   }
 
   /// Tačka na zadanoj udaljenosti i uglu od centra događaja.
@@ -262,23 +306,91 @@ class _MapScreenState extends State<MapScreen> {
     ),
   );
 
-  Marker _marker(ItemReport report) {
-    final selected = report.id == _selected?.id;
+  Future<void> _chooseReport(List<ItemReport> reports) async {
+    final report = await showModalBottomSheet<ItemReport>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final report in reports)
+              ListTile(
+                leading: Icon(
+                  categoryIcon(report.category),
+                  color: report.isFound
+                      ? LostlyColors.found
+                      : LostlyColors.lost,
+                ),
+                title: Text(report.title),
+                subtitle: Text(
+                  report.isFound
+                      ? context.tr('Pronađeno', 'Found')
+                      : context.tr('Izgubljeno', 'Lost'),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, report),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || report == null) return;
+    setState(() => _selectedId = report.id);
+    await _openDetails(report);
+  }
+
+  Marker _marker(
+    LatLng point,
+    List<ItemReport> reports, {
+    ItemReport? selection,
+  }) {
+    final report = selection ?? reports.first;
+    final selected = selection != null;
     final size = selected ? 60.0 : 44.0;
+    final multiple = reports.length > 1;
     return Marker(
-      point: LatLng(report.latitude!, report.longitude!),
+      point: point,
       // Kvadrat okrenut za 45° zauzima dijagonalu, a vrh pokazuje na lokaciju.
       width: size * sqrt2,
       height: size * sqrt2,
       alignment: Alignment.topCenter,
       child: GestureDetector(
         // Prvi dodir označi pin, drugi otvara detalje.
-        onTap: () => selected
-            ? _openDetails(report)
-            : setState(() => _selectedId = report.id),
+        onTap: () {
+          if (multiple) {
+            _chooseReport(reports);
+          } else if (selected) {
+            _openDetails(report);
+          } else {
+            setState(() => _selectedId = report.id);
+          }
+        },
         child: Tooltip(
-          message: report.title,
-          child: _MapPin(report: report, size: size),
+          message: multiple
+              ? context.tr(
+                  '${reports.length} prijave na ovoj lokaciji',
+                  '${reports.length} reports at this location',
+                )
+              : report.title,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _MapPin(report: report, size: size),
+              if (multiple)
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: CircleAvatar(
+                    radius: 12,
+                    backgroundColor: LostlyColors.graphite,
+                    foregroundColor: Colors.white,
+                    child: Text('${reports.length}'),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -286,6 +398,18 @@ class _MapScreenState extends State<MapScreen> {
 
   void _open(Widget screen) =>
       Navigator.push(context, MaterialPageRoute<void>(builder: (_) => screen));
+
+  void _showMapCredits() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('© OpenStreetMap contributors'),
+        content: const SelectableText(
+          'Open Database License (ODbL)\nhttps://www.openstreetmap.org/copyright',
+        ),
+      ),
+    );
+  }
 
   void _navigate(int index) {
     if (index == 0) {
@@ -307,94 +431,115 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Stack(
-      children: [
-        FlutterMap(
-          mapController: _map,
-          options: MapOptions(
-            initialCenter:
-                api.searchLocation ??
-                const LatLng(
-                  AppConfig.searchLatitude,
-                  AppConfig.searchLongitude,
-                ),
-            initialZoom: 15.5,
-          ),
-          children: [
-            TileLayer(
-              urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-              userAgentPackageName: 'ba.lostly.app',
-              tileBuilder: _detailedMap
-                  ? null
-                  : (_, tile, _) =>
-                        ColorFiltered(colorFilter: _lightMap, child: tile),
-            ),
-            PolygonLayer(polygons: [for (final event in _events) _zone(event)]),
-            MarkerLayer(
-              markers: [
-                for (final event in _events) _zoneLabel(event),
-                if (api.searchLocation case final point?)
-                  Marker(
-                    point: point,
-                    width: 48,
-                    height: 48,
-                    child: const _LocationDot(),
+  Widget build(BuildContext context) {
+    final selected = _selected;
+    final groups = _reportsByPoint;
+    final selectedPoint = selected == null
+        ? null
+        : LatLng(selected.latitude!, selected.longitude!);
+    return Scaffold(
+      body: Stack(
+        children: [
+          FlutterMap(
+            mapController: _map,
+            options: MapOptions(
+              initialCenter:
+                  _filters.center ??
+                  api.searchLocation ??
+                  const LatLng(
+                    AppConfig.searchLatitude,
+                    AppConfig.searchLongitude,
                   ),
-                // Označeni pin se crta zadnji da bude iznad ostalih.
-                for (final report in _visible)
-                  if (report.id != _selected?.id) _marker(report),
-                if (_selected case final report?) _marker(report),
-              ],
+              initialZoom: 15.5,
             ),
-            SimpleAttributionLayer.singleLink(
-              text: '© OpenStreetMap contributors',
-              alignment: Alignment.centerLeft,
-            ),
-          ],
-        ),
-        SafeArea(child: _toolbar()),
-        Positioned(
-          left: 12,
-          right: 12,
-          bottom: 12,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _MapButton(
-                icon: Icons.layers_outlined,
-                tooltip: context.tr(
-                  'Promijeni izgled mape',
-                  'Change map style',
-                ),
-                onPressed: () => setState(() => _detailedMap = !_detailedMap),
+              TileLayer(
+                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                userAgentPackageName: 'ba.lostly.app',
+                tileBuilder: _detailedMap
+                    ? null
+                    : (_, tile, _) =>
+                          ColorFiltered(colorFilter: _lightMap, child: tile),
               ),
-              const SizedBox(height: 10),
-              _MapButton(
-                icon: Icons.my_location,
-                tooltip: context.tr('Moja lokacija', 'My location'),
-                onPressed: () => _locate(requestPermission: true),
+              PolygonLayer(
+                polygons: [for (final event in _events) _zone(event)],
               ),
-              if (_selected case final report?) ...[
-                const SizedBox(height: 12),
-                _ReportTag(
-                  report: report,
-                  location: api.searchLocation,
-                  onOpen: () => _openDetails(report),
+              MarkerLayer(
+                markers: [
+                  for (final event in _events) _zoneLabel(event),
+                  if (api.searchLocation case final point?)
+                    Marker(
+                      point: point,
+                      width: 48,
+                      height: 48,
+                      child: const _LocationDot(),
+                    ),
+                  // Označeni pin se crta zadnji da bude iznad ostalih.
+                  for (final entry in groups.entries)
+                    if (entry.key != selectedPoint)
+                      _marker(entry.key, entry.value),
+                  if (selectedPoint != null)
+                    _marker(
+                      selectedPoint,
+                      groups[selectedPoint]!,
+                      selection: selected,
+                    ),
+                ],
+              ),
+              SimpleAttributionLayer.singleLink(
+                text: '© OpenStreetMap contributors',
+                textStyle: const TextStyle(
+                  fontSize: 11,
+                  decoration: TextDecoration.underline,
                 ),
-              ],
+                alignment: Alignment.bottomLeft,
+                onTap: _showMapCredits,
+              ),
             ],
           ),
-        ),
-      ],
-    ),
-    bottomNavigationBar: LostlyNavigation(
-      apiService: api,
-      selectedIndex: 1,
-      onDestinationSelected: _navigate,
-    ),
-  );
+          SafeArea(child: _toolbar()),
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 28,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _MapButton(
+                  icon: Icons.layers_outlined,
+                  tooltip: context.tr(
+                    'Promijeni izgled mape',
+                    'Change map style',
+                  ),
+                  onPressed: () => setState(() => _detailedMap = !_detailedMap),
+                ),
+                const SizedBox(height: 10),
+                _MapButton(
+                  icon: Icons.my_location,
+                  tooltip: context.tr('Moja lokacija', 'My location'),
+                  onPressed: () => _locate(requestPermission: true),
+                ),
+                if (selected case final report?) ...[
+                  const SizedBox(height: 12),
+                  _ReportTag(
+                    report: report,
+                    location: api.searchLocation,
+                    onOpen: () => _openDetails(report),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: LostlyNavigation(
+        apiService: api,
+        selectedIndex: 1,
+        onDestinationSelected: _navigate,
+      ),
+    );
+  }
 }
 
 class _MapSearchBar extends StatelessWidget {

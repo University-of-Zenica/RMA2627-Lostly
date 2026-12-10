@@ -63,6 +63,45 @@ class MediaStorage {
     await _send('DELETE', [bucket], body: jsonEncode({'prefixes': paths}));
   }
 
+  Future<Uint8List?> readItemPhotoForMatching(String path) async {
+    final segments = path.split('/');
+    if (segments.length != 3 ||
+        segments.first != 'items' ||
+        !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(segments[1]) ||
+        !RegExp(r'^[a-zA-Z0-9_-]+\.(?:png|jpe?g)$').hasMatch(segments[2])) {
+      return null;
+    }
+    final client = http.Client();
+    try {
+      return await (() async {
+        final request =
+            http.Request('GET', _uri(['authenticated', bucket, ...segments]))
+              ..followRedirects = false
+              ..headers['apikey'] = _key;
+        final response = await client.send(request);
+        const limit = 262500;
+        if (response.statusCode != 200 ||
+            (response.contentLength ?? 0) > limit) {
+          return null;
+        }
+        final bytes = BytesBuilder();
+        await for (final chunk in response.stream) {
+          if (bytes.length + chunk.length > limit) return null;
+          bytes.add(chunk);
+        }
+        return bytes.takeBytes();
+      })().timeout(const Duration(seconds: 5));
+    } on MediaStorageException {
+      return null;
+    } on http.ClientException {
+      return null;
+    } on TimeoutException {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
   Future<Map<String, String>> signedUrls(Iterable<String> paths) async {
     final unique = paths.toSet();
     if (unique.isEmpty) return {};

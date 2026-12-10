@@ -17,6 +17,7 @@ import '../components/report_photo.dart';
 import 'profile_screen.dart';
 import 'item_details_screen.dart';
 import 'map_screen.dart';
+import 'matches_screen.dart';
 import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -68,7 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late LostlyUser _user;
   final _queryController = TextEditingController();
   late Future<List<ItemReport>> _reports;
-  late Future<MatchSummary> _matches;
+  late Future<MatchSummary?> _matches;
 
   @override
   void initState() {
@@ -117,9 +118,27 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _oldestFirst = false;
   void _reportPublished() => setState(_reload);
 
+  Future<void> _openMatches() async {
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => MatchesScreen(api: _api)));
+    if (!mounted) return;
+    setState(() {
+      _matches = _loadMatches();
+    });
+  }
+
+  Future<MatchSummary?> _loadMatches() async {
+    try {
+      return await _api.getMatchSummary();
+    } on LostlyApiException {
+      return null;
+    }
+  }
+
   void _reload() {
     _reports = _api.getReports(oldest: _oldestFirst, city: _city);
-    _matches = _api.getMatchSummary();
+    _matches = _loadMatches();
   }
 
   @override
@@ -170,7 +189,12 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openMap() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => MapScreen(api: _api, user: _user),
+        builder: (_) => MapScreen(
+          api: _api,
+          user: _user,
+          filters: SearchFilters(city: _city, radiusKm: null),
+          oldest: _oldestFirst,
+        ),
       ),
     );
     await _refreshHome();
@@ -185,7 +209,8 @@ class _HomeScreenState extends State<HomeScreen> {
     await _refreshHome();
   }
 
-  SearchFilters _withCity(SearchFilters filters) => _city == null || filters.city != null
+  SearchFilters _withCity(SearchFilters filters) =>
+      _city == null || filters.city != null
       ? filters
       : filters.copyWith(city: _city, clearRadius: true);
 
@@ -305,24 +330,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(height: 18),
-              FutureBuilder<MatchSummary>(
+              FutureBuilder<MatchSummary?>(
                 future: _matches,
                 builder: (context, snapshot) {
-                  final summary = snapshot.data;
-                  if (summary == null || summary.count == 0) {
-                    if (snapshot.hasError) {
-                      return _InlineError(
-                        message: context.tr(
-                          'Poklapanja trenutno nisu dostupna.',
-                          'Matches are unavailable.',
-                        ),
-                      );
-                    }
-                    return const SizedBox.shrink();
-                  }
                   return InkWell(
-                    onTap: _openProfile,
-                    child: _MatchBanner(summary: summary),
+                    onTap: _openMatches,
+                    child: _MatchBanner(
+                      summary: snapshot.data,
+                      unavailable:
+                          snapshot.connectionState == ConnectionState.done &&
+                          !snapshot.hasData,
+                    ),
                   );
                 },
               ),
@@ -365,7 +383,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (snapshot.hasError) {
                     return _LoadError(
                       onRetry: () => setState(() {
-                        _reports = _api.getReports(oldest: _oldestFirst, city: _city);
+                        _reports = _api.getReports(
+                          oldest: _oldestFirst,
+                          city: _city,
+                        );
                       }),
                     );
                   }
@@ -588,6 +609,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
         user: widget.user,
         query: _searchInput.text.trim(),
         filters: _filters,
+        oldest: _oldest,
       ),
     ),
   );
@@ -921,59 +943,78 @@ class _QuickFilter extends StatelessWidget {
 }
 
 class _MatchBanner extends StatelessWidget {
-  const _MatchBanner({required this.summary});
+  const _MatchBanner({required this.summary, required this.unavailable});
 
-  final MatchSummary summary;
+  final MatchSummary? summary;
+  final bool unavailable;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(14),
-    decoration: BoxDecoration(
-      color: LostlyColors.graphite,
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Row(
-      children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: LostlyColors.signal,
-            borderRadius: BorderRadius.circular(14),
+  Widget build(BuildContext context) {
+    final count = summary?.count;
+    final group = summary?.group ?? '';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: LostlyColors.graphite,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              color: LostlyColors.signal,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.link,
+              size: 28,
+              color: LostlyColors.graphite,
+            ),
           ),
-          child: const Icon(Icons.link, size: 28, color: LostlyColors.graphite),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.tr(
-                  '${summary.count} moguća poklapanja',
-                  '${summary.count} possible matches',
-                ),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (summary.group.isNotEmpty)
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  context.tr(
-                    'od toga u grupi ${summary.group}',
-                    'including matches in ${summary.group}',
+                  count == null
+                      ? context.tr(
+                          'Moguća poklapanja',
+                          'Possible matches',
+                        )
+                      : context.tr(
+                          count == 1 ? '1 moguće poklapanje' : '$count mogućih poklapanja',
+                          count == 1 ? '1 possible match' : '$count possible matches',
+                        ),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
                   ),
-                  style: const TextStyle(color: Color(0xFFADB2B5)),
                 ),
-            ],
+                if (unavailable || group.isNotEmpty)
+                  Text(
+                    unavailable
+                        ? context.tr(
+                            'Poklapanja trenutno nisu dostupna.',
+                            'Matches are unavailable.',
+                          )
+                        : context.tr(
+                            'od toga u grupi $group',
+                            'including matches in $group',
+                          ),
+                    style: const TextStyle(color: Color(0xFFADB2B5)),
+                  ),
+              ],
+            ),
           ),
-        ),
-        const Icon(Icons.chevron_right, color: LostlyColors.signal, size: 28),
-      ],
-    ),
-  );
+          const Icon(Icons.chevron_right, color: LostlyColors.signal, size: 28),
+        ],
+      ),
+    );
+  }
 }
 
 class _ReportCard extends StatelessWidget {

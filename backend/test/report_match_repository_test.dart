@@ -1,0 +1,159 @@
+import 'dart:io';
+
+import 'package:lostly_api/backend.dart';
+import 'package:lostly_api/models/report_submission.dart';
+import 'package:lostly_api/repositories/report_repository.dart';
+import 'package:lostly_api/services/media_storage.dart';
+import 'package:postgres/postgres.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test(
+    'publication and backfill match public opposite reports, preserving existing matches',
+    () async {
+      final localPort = Platform.environment['LOSTLY_MATCH_TEST_PORT'];
+      final database = localPort == null
+          ? await openDatabase()
+          : await Connection.open(
+              Endpoint(
+                host: '127.0.0.1',
+                port: int.parse(localPort),
+                database: 'postgres',
+                username: 'postgres',
+              ),
+              settings: const ConnectionSettings(sslMode: SslMode.disable),
+            );
+      addTearDown(database.close);
+      await database.execute('SET search_path = pg_temp');
+      const versions = {1, 2, 3, 4, 5, 6, 7, 13, 14, 19, 20, 23};
+      final migrations =
+          Directory('../database/migrations')
+              .listSync()
+              .whereType<File>()
+              .where(
+                (file) => versions.contains(
+                  int.tryParse(file.uri.pathSegments.last.split('_').first),
+                ),
+              )
+              .toList()
+            ..sort((left, right) => left.path.compareTo(right.path));
+      for (final migration in migrations) {
+        final sql = (await migration.readAsString()).replaceAll(
+          'CREATE TABLE ',
+          'CREATE TEMP TABLE ',
+        );
+        await database.execute(sql, queryMode: QueryMode.simple);
+      }
+      final repository = ReportRepository(database, MediaStorage('', '', ''));
+      Future<String> id(
+        String sql, [
+        List<Object?> parameters = const [],
+      ]) async => (await database.execute(
+        sql,
+        parameters: parameters,
+      )).single.first.toString();
+
+      final lostOwner = await id(
+        "INSERT INTO users (name, email, password_hash) VALUES ('Lost user', 'lost@example.test', 'fixture') RETURNING user_id",
+      );
+      final foundOwner = await id(
+        "INSERT INTO users (name, email, password_hash) VALUES ('Found user', 'found@example.test', 'fixture') RETURNING user_id",
+      );
+      final inactiveOwner = await id(
+        "INSERT INTO users (name, email, password_hash, is_active) VALUES ('Inactive user', 'inactive@example.test', 'fixture', false) RETURNING user_id",
+      );
+      final publicGroup = await id(
+        '''
+        INSERT INTO groups (name, created_by, is_private) VALUES ('Public', \$1, false) RETURNING group_id
+        ''',
+        [foundOwner],
+      );
+      final privateGroup = await id(
+        '''
+        INSERT INTO groups (name, created_by, is_private) VALUES ('Private', \$1, true) RETURNING group_id
+        ''',
+        [foundOwner],
+      );
+      final category = await id(
+        "INSERT INTO categories (name) VALUES ('Wallets') RETURNING category_id",
+      );
+
+      Future<String> existing({
+        String? group,
+        String? owner,
+        String type = 'FOUND',
+        String status = 'OPEN',
+      }) => id(
+        '''
+        INSERT INTO item_reports (title, user_id, category_id, type, status,
+          group_id, location_lat, location_lng, occurred_on, location_name)
+        VALUES ('Black Wallet', \$1, \$2, \$3, \$4, \$5, 43.856, 18.410, '2026-12-10', 'Museum')
+        RETURNING report_id
+        ''',
+        [owner ?? foundOwner, category, type, status, group],
+      );
+
+      final publicReport = await existing(group: publicGroup);
+      await existing(group: privateGroup);
+      await existing(owner: lostOwner);
+      await existing(owner: inactiveOwner);
+      await existing(status: 'CLOSED');
+      await existing(type: 'LOST');
+
+      final lostId = await id('SELECT gen_random_uuid()');
+      final publication = await repository.publish(
+        lostOwner,
+        ReportSubmission({
+          'id': lostId,
+          'title': 'Black Wallet',
+          'type': 'LOST',
+          'category': 'Wallets',
+          'occurredOn': '2026-12-10',
+          'latitude': 43.856,
+          'longitude': 18.410,
+          'radius': 200,
+          'location': 'Museum',
+          'colors': [],
+          'photos': [],
+        }),
+      );
+      expect(publication?['matchCount'], 1);
+      final match = await database.execute(
+        'SELECT found_report_id, similarity_score FROM matches WHERE lost_report_id = \$1',
+        parameters: [lostId],
+      );
+      expect(match.single.first.toString(), publicReport);
+      expect(match.single[1], '1.0000');
+
+      final unprocessed = await existing();
+      final previous = await existing();
+      await database.execute(
+        "INSERT INTO matches (lost_report_id, found_report_id, similarity_score, status) "
+        "VALUES (\$1, \$2, .77, 'ACCEPTED')",
+        parameters: [lostId, previous],
+      );
+      final countBefore = await id('SELECT COUNT(*) FROM matches');
+      expect(await repository.backfillMatches(apply: false), greaterThan(0));
+      expect(await id('SELECT COUNT(*) FROM matches'), countBefore);
+      expect(await repository.backfillMatches(apply: true), greaterThan(0));
+      expect(await repository.backfillMatches(apply: true), 0);
+      expect(
+        await id(
+          'SELECT found_report_id FROM matches WHERE lost_report_id = \$1 AND found_report_id = \$2',
+          [lostId, unprocessed],
+        ),
+        unprocessed,
+      );
+      expect(
+        await id(
+          'SELECT similarity_score::text FROM matches WHERE lost_report_id = \$1 AND found_report_id = \$2',
+          [lostId, previous],
+        ),
+        '0.7700',
+      );
+    },
+    skip: Platform.environment['LOSTLY_TEST_DATABASE'] == '1'
+        ? false
+        : 'Set LOSTLY_TEST_DATABASE=1 to run PostgreSQL tests',
+  );
+}
