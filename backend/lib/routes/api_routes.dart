@@ -45,6 +45,7 @@ class ApiRoutes {
     router.post('/api/auth/reset-password', authController.resetPassword);
     router.get('/api/categories', catalogController.categories);
     router.get('/api/groups', catalogController.groups);
+    router.get('/api/events', _protected(catalogController.events));
     router.get(
       '/api/reports',
       (Request request) => request.headers.containsKey('authorization')
