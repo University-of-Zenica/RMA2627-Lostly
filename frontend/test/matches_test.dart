@@ -11,24 +11,67 @@ import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 import 'package:lostly/theme/theme.dart';
 
+Map<String, dynamic> _report({
+  required String id,
+  required String type,
+  required String title,
+}) => {
+  'id': id,
+  'type': type,
+  'title': title,
+  'category': 'Ključevi',
+  'createdAt': '2026-12-13T10:00:00Z',
+  'location': 'FER',
+  'colors': ['black'],
+  'reporter': 'Amra',
+};
+
+Map<String, dynamic> _match() => {
+  'id': 'match-1',
+  'score': .87,
+  'similarityScore': 87,
+  'status': 'new',
+  'conversationId': null,
+  'lostItemId': 'lost-1',
+  'foundItemId': 'found-1',
+  'lostItem': _report(id: 'lost-1', type: 'LOST', title: 'Moji ključevi'),
+  'foundItem': _report(
+    id: 'found-1',
+    type: 'FOUND',
+    title: 'Ključevi pronađeni u biblioteci',
+  ),
+  'matchReasons': [
+    {'criterion': 'category', 'matched': true, 'detail': 'Ista kategorija'},
+    {'criterion': 'color', 'matched': true, 'detail': 'Poklapa se boja'},
+    {'criterion': 'date', 'matched': true, 'detail': 'Isti dan'},
+    {
+      'criterion': 'location',
+      'matched': true,
+      'detail': '350 m udaljenosti',
+      'distanceMeters': 350,
+    },
+    {
+      'criterion': 'description',
+      'matched': true,
+      'detail': '4 zajedničkih riječi',
+      'words': ['metal', 'crni', 'privjesak', 'ključ'],
+      'wordCount': 4,
+    },
+    {'criterion': 'community', 'matched': true, 'detail': 'Ista zajednica'},
+  ],
+};
+
 void main() {
-  testWidgets('Home opens personal matches and chats with the selected match', (
-    tester,
-  ) async {
+  testWidgets('Home opens match list, details and finder chat', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 920);
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     var matchRequests = 0;
-    var summaryRequests = 0;
     final conversations = <Object?>[];
     final api = LostlyApiService(
       client: MockClient((request) async {
         if (request.url.path == '/api/matches' && ++matchRequests == 1) {
-          return http.Response('{"error":"Unavailable"}', 503);
-        }
-        if (request.url.path == '/api/matches/summary' &&
-            ++summaryRequests == 2) {
           return http.Response('{"error":"Unavailable"}', 503);
         }
         final data = switch (request.url.path) {
@@ -36,16 +79,12 @@ void main() {
           '/api/conversations/unread' => {'count': 0},
           '/api/matches/summary' => {'count': 1, 'group': ''},
           '/api/matches' => {
-            'matches': [
-              {
-                'id': 'match-1',
-                'ownedReportTitle': 'My lost keys',
-                'title': 'Keys found at the library',
-                'candidateReportType': 'FOUND',
-                'score': .83,
-              },
+            'lostItems': [
+              {'id': 'lost-1', 'title': 'Moji ključevi', 'matchCount': 1},
             ],
+            'matches': [_match()],
           },
+          '/api/matches/match-1' => {'match': _match()},
           '/api/conversations' => () {
             expect(request.method, 'POST');
             conversations.add(jsonDecode(request.body));
@@ -53,7 +92,7 @@ void main() {
               'conversation': {
                 'id': 'conversation-1',
                 'name': 'Amra',
-                'itemTitle': 'Keys found at the library',
+                'itemTitle': 'Ključevi pronađeni u biblioteci',
                 'isFound': true,
                 'unread': 0,
               },
@@ -88,30 +127,26 @@ void main() {
     await tester.tap(find.text('1 possible match'));
     await tester.pumpAndSettle();
 
-    expect(find.text('My matches'), findsOneWidget);
-    expect(find.text('Matches are unavailable.'), findsOneWidget);
+    expect(find.text('Matches are unavailable right now.'), findsOneWidget);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
+    expect(find.text('Matches'), findsOneWidget);
+    expect(find.text('Ključevi pronađeni u biblioteci'), findsOneWidget);
+    expect(find.text('8'), findsOneWidget);
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('Same group, community'), findsOneWidget);
 
-    expect(find.text('My lost keys'), findsOneWidget);
-    expect(find.text('Keys found at the library'), findsOneWidget);
-    expect(find.text('83% estimated similarity'), findsOneWidget);
-    await tester.tap(find.text('Open conversation'));
+    await tester.tap(find.text('Ključevi pronađeni u biblioteci'));
+    await tester.pumpAndSettle();
+    expect(find.text('Possible match'), findsOneWidget);
+    expect(find.text('350 m away'), findsOneWidget);
+    await tester.tap(find.text('Message'));
     await tester.pumpAndSettle();
 
     expect(conversations, [
       {'matchId': 'match-1'},
     ]);
     expect(find.byType(ChatScreen), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(summaryRequests, 2);
-    expect(find.text('Matches are unavailable.'), findsOneWidget);
-    await tester.tap(find.text('Possible matches'));
-    await tester.pumpAndSettle();
-    expect(find.text('My matches'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

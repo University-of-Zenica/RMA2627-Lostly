@@ -54,10 +54,186 @@ class PersonalMatch {
   factory PersonalMatch.fromJson(Map<String, dynamic> json) => PersonalMatch(
     id: json['id'] as String,
     ownedReportTitle: json['ownedReportTitle'] as String,
-    candidateTitle: json['title'] as String,
-    candidateType: json['candidateReportType'] as String,
+    candidateTitle:
+        json['candidateTitle'] as String? ?? json['title'] as String,
+    candidateType:
+        json['candidateType'] as String? ??
+        json['candidateReportType'] as String,
     score: (json['score'] as num?)?.toDouble(),
     location: json['location'] as String?,
+  );
+}
+
+class MatchLostItem {
+  const MatchLostItem({
+    required this.id,
+    required this.title,
+    required this.matchCount,
+  });
+
+  final String id;
+  final String title;
+  final int matchCount;
+
+  factory MatchLostItem.fromJson(Map<String, dynamic> json) => MatchLostItem(
+    id: json['id'] as String,
+    title: json['title'] as String,
+    matchCount: json['matchCount'] as int? ?? 0,
+  );
+}
+
+class MatchReport {
+  const MatchReport({
+    required this.id,
+    required this.type,
+    required this.title,
+    this.createdAt,
+    this.location,
+    this.category,
+    this.description,
+    this.colors = const [],
+    this.occurredOn,
+    this.occurredTime,
+    this.latitude,
+    this.longitude,
+    this.communityId,
+    this.communityName,
+    this.eventId,
+    this.eventTitle,
+    this.reporter,
+  });
+
+  final String id;
+  final String type;
+  final String title;
+  final String? createdAt;
+  final String? location;
+  final String? category;
+  final String? description;
+  final List<String> colors;
+  final String? occurredOn;
+  final String? occurredTime;
+  final double? latitude;
+  final double? longitude;
+  final String? communityId;
+  final String? communityName;
+  final String? eventId;
+  final String? eventTitle;
+  final String? reporter;
+
+  factory MatchReport.fromJson(Map<String, dynamic> json) => MatchReport(
+    id: json['id'] as String,
+    type: json['type'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    createdAt: json['createdAt'] as String?,
+    location: json['location'] as String?,
+    category: json['category'] as String?,
+    description: json['description'] as String?,
+    colors: (json['colors'] as List?)?.whereType<String>().toList() ?? const [],
+    occurredOn: json['occurredOn'] as String?,
+    occurredTime: json['occurredTime'] as String?,
+    latitude: (json['latitude'] as num?)?.toDouble(),
+    longitude: (json['longitude'] as num?)?.toDouble(),
+    communityId: json['communityId'] as String?,
+    communityName: json['communityName'] as String?,
+    eventId: json['eventId'] as String?,
+    eventTitle: json['eventTitle'] as String?,
+    reporter: json['reporter'] as String?,
+  );
+}
+
+class MatchReason {
+  const MatchReason({
+    required this.criterion,
+    required this.detail,
+    this.matched,
+    this.words = const [],
+    this.wordCount,
+    this.distanceMeters,
+  });
+
+  final String criterion;
+  final String detail;
+  final bool? matched;
+  final List<String> words;
+  final int? wordCount;
+  final int? distanceMeters;
+
+  factory MatchReason.fromJson(Map<String, dynamic> json) => MatchReason(
+    criterion: json['criterion'] as String? ?? '',
+    detail: json['detail'] as String? ?? '',
+    matched: json['matched'] as bool?,
+    words: (json['words'] as List?)?.whereType<String>().toList() ?? const [],
+    wordCount: json['wordCount'] as int?,
+    distanceMeters: json['distanceMeters'] as int?,
+  );
+}
+
+class MatchDetails {
+  const MatchDetails({
+    required this.id,
+    required this.status,
+    required this.lostItem,
+    required this.foundItem,
+    this.score,
+    this.similarityPercent,
+    this.conversationId,
+    this.reasons = const [],
+  });
+
+  final String id;
+  final String status;
+  final MatchReport lostItem;
+  final MatchReport foundItem;
+  final double? score;
+  final int? similarityPercent;
+  final String? conversationId;
+  final List<MatchReason> reasons;
+
+  factory MatchDetails.fromJson(Map<String, dynamic> json) => MatchDetails(
+    id: json['id'] as String,
+    status: json['status'] as String? ?? 'new',
+    lostItem: MatchReport.fromJson(
+      (json['lostItem'] as Map).cast<String, dynamic>(),
+    ),
+    foundItem: MatchReport.fromJson(
+      (json['foundItem'] as Map).cast<String, dynamic>(),
+    ),
+    score: (json['score'] as num?)?.toDouble(),
+    similarityPercent: _matchPercent(json),
+    conversationId: json['conversationId'] as String?,
+    reasons: [
+      for (final reason in json['matchReasons'] as List? ?? const [])
+        MatchReason.fromJson((reason as Map).cast<String, dynamic>()),
+    ],
+  );
+
+  factory MatchDetails.fromResponse(Map<String, dynamic> json) =>
+      MatchDetails.fromJson((json['match'] as Map).cast<String, dynamic>());
+}
+
+int? _matchPercent(Map<String, dynamic> json) {
+  final percent = json['similarityScore'];
+  if (percent is num) return percent.round();
+  final score = json['score'];
+  return score is num ? (score * 100).round() : null;
+}
+
+class MatchList {
+  const MatchList({required this.lostItems, required this.matches});
+
+  final List<MatchLostItem> lostItems;
+  final List<MatchDetails> matches;
+
+  factory MatchList.fromJson(Map<String, dynamic> json) => MatchList(
+    lostItems: [
+      for (final item in json['lostItems'] as List? ?? const [])
+        MatchLostItem.fromJson((item as Map).cast<String, dynamic>()),
+    ],
+    matches: [
+      for (final match in json['matches'] as List? ?? const [])
+        MatchDetails.fromJson((match as Map).cast<String, dynamic>()),
+    ],
   );
 }
 
@@ -491,10 +667,36 @@ class LostlyApiService {
   }
 
   Future<List<PersonalMatch>> getPersonalMatches() async {
-    final json = await _request('GET', '/matches');
-    return (json['matches'] as List<dynamic>)
-        .map((match) => PersonalMatch.fromJson(match as Map<String, dynamic>))
-        .toList();
+    final list = await getMatches();
+    return [
+      for (final match in list.matches)
+        PersonalMatch(
+          id: match.id,
+          ownedReportTitle: match.lostItem.title,
+          candidateTitle: match.foundItem.title,
+          candidateType: match.foundItem.type,
+          score: match.score,
+          location: match.foundItem.location,
+        ),
+    ];
+  }
+
+  Future<MatchList> getMatches({String? lostItemId}) async {
+    final uri = _uri('/matches', {
+      if (lostItemId != null) 'lost_item_id': lostItemId,
+    });
+    return MatchList.fromJson(await _requestUri('GET', uri));
+  }
+
+  Future<MatchDetails> getMatchDetails(String id) async =>
+      MatchDetails.fromResponse(await _request('GET', '/matches/$id'));
+
+  Future<MatchDetails> claimMatch(String id) async => MatchDetails.fromResponse(
+    await _request('POST', '/matches/$id/claim', body: {}),
+  );
+
+  Future<void> dismissMatch(String id) async {
+    await _request('POST', '/matches/$id/dismiss', body: {});
   }
 
   Future<List<ItemReport>> getMyReports() async {

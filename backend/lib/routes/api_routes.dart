@@ -101,6 +101,23 @@ class ApiRoutes {
     );
     router.get('/api/matches/summary', _protected(matchController.summary));
     router.get('/api/matches', _protected(matchController.list));
+    router.get(
+      '/api/matches/<id>',
+      (request, id) => _protected(
+        (request) => matchController.details(request, id),
+      )(request),
+    );
+    router.post(
+      '/api/matches/<id>/claim',
+      (request, id) =>
+          _protected((request) => matchController.claim(request, id))(request),
+    );
+    router.post(
+      '/api/matches/<id>/dismiss',
+      (request, id) => _protected(
+        (request) => matchController.dismiss(request, id),
+      )(request),
+    );
     router.get('/api/users/me/reports', _protected(reportController.mine));
     router.get('/api/users/me/summary', _protected(reportController.summary));
     router.get(

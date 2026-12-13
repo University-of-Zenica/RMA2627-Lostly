@@ -25,7 +25,7 @@ void main() {
             );
       addTearDown(database.close);
       await database.execute('SET search_path = pg_temp');
-      const versions = {1, 2, 3, 4, 5, 6, 7, 13, 14, 19, 20, 23, 24, 25};
+      const versions = {1, 2, 3, 4, 5, 6, 7, 13, 14, 19, 20, 23, 24, 25, 26};
       final migrations =
           Directory('../database/migrations')
               .listSync()
@@ -158,12 +158,14 @@ void main() {
       expect(assigned.single[0], community);
       expect(assigned.single[1], event);
       final match = await database.execute(
-        'SELECT found_report_id, similarity_score FROM matches '
+        'SELECT found_report_id, similarity_score, match_reasons, status FROM matches '
         'WHERE lost_report_id = \$1 AND found_report_id = \$2',
         parameters: [lostId, publicReport],
       );
       expect(match.single.first.toString(), publicReport);
       expect(match.single[1], '1.0000');
+      expect(match.single[2], isA<List>());
+      expect(match.single[3], 'new');
       final orderedMatches = await repository.reportMatches(
         reportId: lostId,
         userId: lostOwner,

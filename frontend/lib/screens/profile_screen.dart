@@ -657,11 +657,13 @@ class MyReportScreen extends StatefulWidget {
     required this.report,
     required this.apiService,
     this.showMatchesOnOpen = false,
+    this.editOnOpen = false,
   });
 
   final ItemReport report;
   final LostlyApiService apiService;
   final bool showMatchesOnOpen;
+  final bool editOnOpen;
 
   @override
   State<MyReportScreen> createState() => _MyReportScreenState();
@@ -676,6 +678,11 @@ class _MyReportScreenState extends State<MyReportScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.editOnOpen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _editReport();
+      });
+    }
     if (widget.showMatchesOnOpen) {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => _showInitialMatches(),

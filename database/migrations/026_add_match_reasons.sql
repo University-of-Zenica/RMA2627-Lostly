@@ -1,0 +1,3 @@
+ALTER TABLE matches
+    ADD COLUMN match_reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();

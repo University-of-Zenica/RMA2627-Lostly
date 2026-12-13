@@ -15,6 +15,10 @@ class ReportMatchEvidence {
     this.date,
     this.time,
     this.photos = const [],
+    this.category,
+    this.colors = const [],
+    this.communityId,
+    this.eventId,
   });
 
   final String title;
@@ -26,9 +30,20 @@ class ReportMatchEvidence {
   final DateTime? date;
   final String? time;
   final List<Uint8List> photos;
+  final String? category;
+  final List<String> colors;
+  final String? communityId;
+  final String? eventId;
 }
 
-const matchScoreThreshold = .60;
+class ReportMatchEvaluation {
+  const ReportMatchEvaluation({required this.score, required this.reasons});
+
+  final double score;
+  final List<Map<String, Object?>> reasons;
+}
+
+const matchScoreThreshold = .50;
 const _photoSize = 8;
 const _fingerprintLength = _photoSize * _photoSize * 3;
 
@@ -95,25 +110,42 @@ Uint8List? decodeMatchFingerprint(String value) {
 }
 
 double reportMatchScore(ReportMatchEvidence left, ReportMatchEvidence right) {
+  return evaluateReportMatch(left, right).score;
+}
+
+ReportMatchEvaluation evaluateReportMatch(
+  ReportMatchEvidence left,
+  ReportMatchEvidence right,
+) {
   final text = _textSimilarity(left, right);
   final photos = _photoSimilarity(left.photos, right.photos);
-  if (text < .25 && (photos ?? 0) < .90) return 0;
+  final category = left.category == null || right.category == null
+      ? null
+      : left.category == right.category
+      ? 1.0
+      : 0.0;
+  final leftColors = left.colors.toSet();
+  final rightColors = right.colors.toSet();
+  final colors = leftColors.isEmpty || rightColors.isEmpty
+      ? null
+      : _overlap(leftColors, rightColors);
   final location = _locationSimilarity(left, right);
-  if (location == 0 &&
-      left.latitude != null &&
-      left.longitude != null &&
-      right.latitude != null &&
-      right.longitude != null) {
-    return 0;
-  }
   final time = _timeSimilarity(left, right);
-
-  // Renormalize when a pair has no comparable evidence for an optional field.
+  final sharedWords =
+      (_tokens('${left.title} ${left.description ?? ''}')
+          .intersection(_tokens('${right.title} ${right.description ?? ''}'))
+          .toList()
+        ..sort());
+  final sameCommunity =
+      left.communityId != null && left.communityId == right.communityId;
+  final sameEvent = left.eventId != null && left.eventId == right.eventId;
   final signals = <(double, double)>[
+    if (category != null) (category, .15),
+    if (colors != null) (colors, .10),
     (text, .30),
-    if (time != null) (time, .25),
-    if (location != null) (location, .30),
-    if (photos != null) (photos, .15),
+    if (time != null) (time, .20),
+    if (location != null) (location, .20),
+    if (photos != null) (photos, .05),
   ];
   var weight = 0.0;
   var score = 0.0;
@@ -121,8 +153,124 @@ double reportMatchScore(ReportMatchEvidence left, ReportMatchEvidence right) {
     weight += share;
     score += similarity * share;
   }
-  // A single field cannot create a match by itself.
-  return signals.length < 2 ? 0 : (score / weight).clamp(0.0, 1.0);
+  final baseScore = signals.length < 2 ? 0.0 : score / weight;
+  final hasCoordinates =
+      left.latitude != null &&
+      left.longitude != null &&
+      right.latitude != null &&
+      right.longitude != null;
+  final distance = hasCoordinates ? _distanceMeters(left, right) : null;
+  final coordinatesFarApart = location == 0 && hasCoordinates;
+  final matched = (text >= .25 || (photos ?? 0) >= .90) && !coordinatesFarApart;
+  final resultScore = !matched
+      ? 0.0
+      : (baseScore + (sameCommunity ? .05 : 0) + (sameEvent ? .10 : 0)).clamp(
+          0.0,
+          1.0,
+        );
+  final dateDifference = _dateDifferenceHours(left, right);
+  return ReportMatchEvaluation(
+    score: resultScore,
+    reasons: [
+      {
+        'criterion': 'category',
+        'matched': category == null ? null : category == 1,
+        'detail': category == null
+            ? 'Kategorija nije dostupna'
+            : category == 1
+            ? 'Ista kategorija'
+            : 'Različita kategorija',
+      },
+      {
+        'criterion': 'color',
+        'matched': colors == null
+            ? null
+            : leftColors.intersection(rightColors).isNotEmpty,
+        'detail': colors == null
+            ? 'Boja nije navedena'
+            : leftColors.intersection(rightColors).isEmpty
+            ? 'Boje se ne poklapaju'
+            : 'Poklapaju se boje: ${leftColors.intersection(rightColors).join(', ')}',
+      },
+      {
+        'criterion': 'date',
+        'matched': dateDifference == null ? null : dateDifference <= 24,
+        'detail': dateDifference == null
+            ? 'Datum nije dostupan'
+            : _minutes(left.time) == null || _minutes(right.time) == null
+            ? dateDifference <= 24
+                  ? 'Isti dan'
+                  : 'Razlika ${(dateDifference / 24).toStringAsFixed(1)} dana'
+            : dateDifference <= 24
+            ? 'Isti dan, razlika ${dateDifference.toStringAsFixed(1)} h'
+            : 'Razlika ${(dateDifference / 24).toStringAsFixed(1)} dana',
+      },
+      {
+        'criterion': 'location',
+        'matched': distance == null ? null : distance <= 1000,
+        'detail': distance == null
+            ? 'Koordinate nisu dostupne'
+            : '${distance.round()} m udaljenosti',
+        if (distance != null) 'distanceMeters': distance.round(),
+      },
+      {
+        'criterion': 'description',
+        'matched': sharedWords.isNotEmpty,
+        'detail': sharedWords.isEmpty
+            ? 'Nema zajedničkih ključnih riječi'
+            : '${sharedWords.length} zajedničkih riječi: ${sharedWords.join(', ')}',
+        'words': sharedWords,
+        'wordCount': sharedWords.length,
+      },
+      {
+        'criterion': 'community',
+        'matched': sameCommunity,
+        'detail': sameCommunity ? 'Ista zajednica' : 'Nije ista zajednica',
+      },
+      {
+        'criterion': 'event',
+        'matched': sameEvent,
+        'detail': sameEvent ? 'Isti događaj' : 'Nije isti događaj',
+      },
+    ],
+  );
+}
+
+double _distanceMeters(ReportMatchEvidence left, ReportMatchEvidence right) {
+  double radians(double degrees) => degrees * pi / 180;
+  final latitudeGap = sin(radians(right.latitude! - left.latitude!) / 2);
+  final longitudeGap = sin(radians(right.longitude! - left.longitude!) / 2);
+  final haversine =
+      latitudeGap * latitudeGap +
+      cos(radians(left.latitude!)) *
+          cos(radians(right.latitude!)) *
+          longitudeGap *
+          longitudeGap;
+  return 12742000 * asin(sqrt(haversine.clamp(0.0, 1.0)));
+}
+
+double? _dateDifferenceHours(
+  ReportMatchEvidence left,
+  ReportMatchEvidence right,
+) {
+  if (left.date == null || right.date == null) return null;
+  final leftMinutes = _minutes(left.time) ?? 0;
+  final rightMinutes = _minutes(right.time) ?? 0;
+  final leftValue = DateTime.utc(
+    left.date!.year,
+    left.date!.month,
+    left.date!.day,
+    leftMinutes ~/ 60,
+    leftMinutes % 60,
+  );
+  final rightValue = DateTime.utc(
+    right.date!.year,
+    right.date!.month,
+    right.date!.day,
+    rightMinutes ~/ 60,
+    rightMinutes % 60,
+  );
+  return leftValue.difference(rightValue).inMinutes.abs() / 60;
 }
 
 double _textSimilarity(ReportMatchEvidence left, ReportMatchEvidence right) {

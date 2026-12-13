@@ -12,6 +12,10 @@ void main() {
     int day = 10,
     String time = '09:00',
     List<Uint8List> photos = const [],
+    String? category,
+    List<String> colors = const [],
+    String? communityId,
+    String? eventId,
   }) => ReportMatchEvidence(
     title: title,
     description: description,
@@ -21,6 +25,10 @@ void main() {
     date: DateTime.utc(2026, 12, day),
     time: time,
     photos: photos,
+    category: category,
+    colors: colors,
+    communityId: communityId,
+    eventId: eventId,
   );
 
   test('matches similar reports without photos', () {
@@ -51,6 +59,50 @@ void main() {
         report(title: 'Plastic keys', description: 'A car fob'),
       ),
       isZero,
+    );
+  });
+
+  test(
+    'evaluates and exposes category, color, location and group evidence',
+    () {
+      final evidence = report(
+        category: 'wallet',
+        colors: ['black'],
+        communityId: 'community-1',
+        eventId: 'event-1',
+      );
+      final evaluation = evaluateReportMatch(evidence, evidence);
+      final reasons = {
+        for (final reason in evaluation.reasons) reason['criterion']: reason,
+      };
+
+      expect(evaluation.score, 1);
+      expect(reasons['category']?['matched'], isTrue);
+      expect(reasons['color']?['matched'], isTrue);
+      expect(reasons['location']?['distanceMeters'], 0);
+      expect(reasons['community']?['matched'], isTrue);
+      expect(reasons['event']?['matched'], isTrue);
+    },
+  );
+
+  test('category mismatch lowers score without discarding other evidence', () {
+    final evidence = report(category: 'wallet');
+    final matchingCategory = evaluateReportMatch(
+      evidence,
+      report(category: 'wallet'),
+    );
+    final differentCategory = evaluateReportMatch(
+      evidence,
+      report(category: 'keys'),
+    );
+
+    expect(differentCategory.score, greaterThan(matchScoreThreshold));
+    expect(differentCategory.score, lessThan(matchingCategory.score));
+    expect(
+      differentCategory.reasons.firstWhere(
+        (reason) => reason['criterion'] == 'category',
+      )['matched'],
+      isFalse,
     );
   });
 

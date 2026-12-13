@@ -4,14 +4,15 @@ import 'dart:math';
 import 'package:postgres/postgres.dart';
 
 import '../models/report_submission.dart';
+import '../services/matching_service.dart';
 import '../services/media_storage.dart';
-import '../services/report_match_scoring.dart';
 
 class ReportRepository {
   ReportRepository(this._database, this._storage);
 
   final Connection _database;
   final MediaStorage _storage;
+  final _matching = const MatchingService();
 
   Future<void> _resolvePhotos(List<Map<String, Object?>> reports) async {
     final paths = reports
@@ -169,7 +170,9 @@ class ReportRepository {
     r.occurred_time,
     ARRAY(SELECT match_fingerprint FROM item_photos p
           WHERE p.report_id = r.report_id AND p.match_fingerprint IS NOT NULL
-          ORDER BY p.position, p.photo_id LIMIT 5)
+          ORDER BY p.position, p.photo_id LIMIT 5),
+    r.category_id::text, COALESCE(r.colors, ARRAY[]::text[]),
+    r.community_id::text, r.community_event_id::text
   ''';
 
   static const _eligibleMatchReports = '''
@@ -200,12 +203,17 @@ class ReportRepository {
         .map(decodeMatchFingerprint)
         .nonNulls
         .toList(),
+    category: row[11] as String?,
+    colors: (row[12] as List).cast<String>(),
+    communityId: row[13] as String?,
+    eventId: row[14] as String?,
   );
 
   Future<int> _createMatches(
     Session tx,
     String reportId, {
     required bool apply,
+    bool refreshExisting = false,
   }) async {
     // Serialize publication matching so concurrent opposite reports see each other.
     if (apply) await tx.execute('SELECT pg_advisory_xact_lock(57201920)');
@@ -219,10 +227,11 @@ class ReportRepository {
     final evidence = _matchEvidence(source.first);
     final candidates = await tx.execute(
       '''SELECT $_matchEvidenceColumns,
-          EXISTS (
-            SELECT 1 FROM matches m
+          (
+            SELECT m.status FROM matches m
             WHERE m.lost_report_id = CASE WHEN r.type = 'LOST' THEN r.report_id ELSE source.report_id END
               AND m.found_report_id = CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE source.report_id END
+            LIMIT 1
           ),
           r.community_event_id IS NOT NULL
             AND r.community_event_id = source.community_event_id,
@@ -238,7 +247,7 @@ class ReportRepository {
             SELECT 1 FROM community_members cm
             WHERE cm.community_id = r.community_id AND cm.user_id = source.user_id
           ))
-          AND r.category_id = source.category_id AND r.type <> source.type
+          AND r.type <> source.type
           AND r.user_id <> source.user_id
           AND COALESCE(r.occurred_on, (r.created_at AT TIME ZONE 'UTC')::date)
             BETWEEN \$2::date - 30 AND \$2::date + 30
@@ -250,35 +259,60 @@ class ReportRepository {
         [
           for (final candidate in candidates)
             (
-              candidate[0].toString(),
-              reportMatchScore(evidence, _matchEvidence(candidate)),
-              candidate[11] as bool,
-              candidate[12] as bool,
-              candidate[13] as bool,
+              id: candidate[0].toString(),
+              evaluation: _matching.compare(
+                evidence,
+                _matchEvidence(candidate),
+              ),
+              existingStatus: candidate[15] as String?,
+              sameEvent: candidate[16] as bool,
+              sameCommunity: candidate[17] as bool,
             ),
         ]..sort((left, right) {
-          final eventOrder = (right.$4 ? 1 : 0).compareTo(left.$4 ? 1 : 0);
+          final eventOrder = (right.sameEvent ? 1 : 0).compareTo(
+            left.sameEvent ? 1 : 0,
+          );
           if (eventOrder != 0) return eventOrder;
-          final communityOrder = (right.$5 ? 1 : 0).compareTo(left.$5 ? 1 : 0);
+          final communityOrder = (right.sameCommunity ? 1 : 0).compareTo(
+            left.sameCommunity ? 1 : 0,
+          );
           if (communityOrder != 0) return communityOrder;
-          final scoreOrder = right.$2.compareTo(left.$2);
-          return scoreOrder == 0 ? left.$1.compareTo(right.$1) : scoreOrder;
+          final scoreOrder = right.evaluation.score.compareTo(
+            left.evaluation.score,
+          );
+          return scoreOrder == 0 ? left.id.compareTo(right.id) : scoreOrder;
         });
     final selected = [
-      for (final (candidateId, score, alreadyMatched, _, _) in ranked.take(20))
-        if (score >= matchScoreThreshold && !alreadyMatched)
+      for (final match in ranked.take(20))
+        if (match.evaluation.score >= matchScoreThreshold &&
+            (match.existingStatus == null ||
+                (refreshExisting &&
+                    !{
+                      'claimed',
+                      'dismissed',
+                      'CLAIMED',
+                      'DISMISSED',
+                    }.contains(match.existingStatus))))
           {
-            'lost': isLost ? reportId : candidateId,
-            'found': isLost ? candidateId : reportId,
-            'score': score,
+            'lost': isLost ? reportId : match.id,
+            'found': isLost ? match.id : reportId,
+            'score': match.evaluation.score,
+            'reasons': match.evaluation.reasons,
           },
     ];
     if (!apply || selected.isEmpty) return selected.length;
     final result = await tx.execute(
-      '''INSERT INTO matches (lost_report_id, found_report_id, similarity_score)
-        SELECT lost, found, score
-        FROM jsonb_to_recordset(\$1::jsonb) AS scored(lost uuid, found uuid, score numeric)
-        ON CONFLICT (lost_report_id, found_report_id) DO NOTHING''',
+      '''INSERT INTO matches (
+          lost_report_id, found_report_id, similarity_score, match_reasons, status
+        )
+        SELECT lost, found, score, reasons, 'new'
+        FROM jsonb_to_recordset(\$1::jsonb) AS scored(
+          lost uuid, found uuid, score numeric, reasons jsonb
+        )
+        ON CONFLICT (lost_report_id, found_report_id) DO UPDATE SET
+          similarity_score = EXCLUDED.similarity_score,
+          match_reasons = EXCLUDED.match_reasons
+        WHERE lower(matches.status) NOT IN ('claimed', 'dismissed')''',
       parameters: [jsonEncode(selected)],
     );
     return result.affectedRows;
@@ -533,21 +567,25 @@ class ReportRepository {
     required String? location,
     String? privateDetail,
   }) async {
-    final result = await _database.execute(
-      'UPDATE item_reports SET title = \$3, description = \$4, '
-      'location_name = \$5, private_detail = NULLIF(COALESCE(\$6, private_detail), \'\') '
-      'WHERE report_id = \$1 AND user_id = \$2 '
-      'AND status = \'OPEN\' RETURNING report_id',
-      parameters: [
-        reportId,
-        userId,
-        title,
-        description,
-        location,
-        privateDetail,
-      ],
-    );
-    return result.isNotEmpty;
+    return _database.runTx((tx) async {
+      final result = await tx.execute(
+        'UPDATE item_reports SET title = \$3, description = \$4, '
+        'location_name = \$5, private_detail = NULLIF(COALESCE(\$6, private_detail), \'\') '
+        'WHERE report_id = \$1 AND user_id = \$2 '
+        'AND status = \'OPEN\' RETURNING report_id',
+        parameters: [
+          reportId,
+          userId,
+          title,
+          description,
+          location,
+          privateDetail,
+        ],
+      );
+      if (result.isEmpty) return false;
+      await _createMatches(tx, reportId, apply: true, refreshExisting: true);
+      return true;
+    });
   }
 
   Future<void> createIncident(

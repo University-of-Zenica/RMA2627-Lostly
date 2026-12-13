@@ -29,23 +29,26 @@ import 'services/media_storage.dart';
 Handler createApiHandler(
   Connection database, {
   required JwtService jwtService,
-}) => ApiRoutes(
-  healthController: HealthController(),
-  authController: AuthController(
-    AuthService(AuthRepository(database), jwtService),
-  ),
-  catalogController: CatalogController(CatalogRepository(database)),
-  reportController: ReportController(
-    ReportRepository(database, MediaStorage.fromEnvironment()),
-  ),
-  matchController: MatchController(MatchRepository(database)),
-  notificationController: NotificationController(
-    NotificationRepository(database),
-  ),
-  userSettingsController: UserSettingsController(
-    UserSettingsRepository(database),
-  ),
-  chatController: ChatController(ChatRepository(database)),
-  communityController: CommunityController(CommunityRepository(database)),
-  jwtService: jwtService,
-).router.call;
+}) {
+  final chatRepository = ChatRepository(database);
+  return ApiRoutes(
+    healthController: HealthController(),
+    authController: AuthController(
+      AuthService(AuthRepository(database), jwtService),
+    ),
+    catalogController: CatalogController(CatalogRepository(database)),
+    reportController: ReportController(
+      ReportRepository(database, MediaStorage.fromEnvironment()),
+    ),
+    matchController: MatchController(MatchRepository(database), chatRepository),
+    notificationController: NotificationController(
+      NotificationRepository(database),
+    ),
+    userSettingsController: UserSettingsController(
+      UserSettingsRepository(database),
+    ),
+    chatController: ChatController(chatRepository),
+    communityController: CommunityController(CommunityRepository(database)),
+    jwtService: jwtService,
+  ).router.call;
+}
