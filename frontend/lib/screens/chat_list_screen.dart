@@ -12,6 +12,7 @@ import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_screen.dart';
+import 'communities_screen.dart';
 import 'map_screen.dart';
 import 'profile_screen.dart';
 
@@ -74,8 +75,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
     } else if (index == 1) {
       Navigator.of(context).push<void>(
         MaterialPageRoute(
-          builder: (_) =>
-              MapScreen(api: widget.apiService, user: widget.user),
+          builder: (_) => MapScreen(api: widget.apiService, user: widget.user),
         ),
       );
     } else if (index == 4) {
@@ -85,8 +85,13 @@ class _ChatListScreenState extends State<ChatListScreen> {
               ProfileScreen(user: widget.user, apiService: widget.apiService),
         ),
       );
-    } else if (index != 3) {
-      _showSoon(const ['Početna', 'Mapa', 'Zajednice'][index]);
+    } else if (index == 2) {
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              CommunitiesScreen(user: widget.user, api: widget.apiService),
+        ),
+      );
     }
   }
 

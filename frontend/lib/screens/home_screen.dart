@@ -11,6 +11,7 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import '../config/config.dart';
 import 'chat_list_screen.dart';
+import 'communities_screen.dart';
 import 'report_item_screen.dart';
 import '../app/language.dart';
 import '../components/report_photo.dart';
@@ -207,6 +208,15 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     await _refreshHome();
+  }
+
+  Future<void> _openCommunities() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => CommunitiesScreen(user: _user, api: _api),
+      ),
+    );
+    if (mounted) await _refreshHome();
   }
 
   SearchFilters _withCity(SearchFilters filters) =>
@@ -435,9 +445,7 @@ class _HomeScreenState extends State<HomeScreen> {
           if (index == 1) {
             _openMap();
           } else if (index == 2) {
-            _openResults(
-              filters: const SearchFilters(myGroups: true, radiusKm: null),
-            );
+            _openCommunities();
           } else if (index == 3) {
             _openChats();
           } else if (index == 4) {
@@ -813,7 +821,12 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
           } else if (index == 1) {
             _openMap();
           } else if (index == 2) {
-            _changeFilters((f) => f.copyWith(myGroups: true));
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    CommunitiesScreen(user: widget.user, api: widget.api),
+              ),
+            );
           } else if (index == 3) {
             Navigator.of(context).push<void>(
               MaterialPageRoute<void>(
@@ -980,13 +993,14 @@ class _MatchBanner extends StatelessWidget {
               children: [
                 Text(
                   count == null
-                      ? context.tr(
-                          'Moguća poklapanja',
-                          'Possible matches',
-                        )
+                      ? context.tr('Moguća poklapanja', 'Possible matches')
                       : context.tr(
-                          count == 1 ? '1 moguće poklapanje' : '$count mogućih poklapanja',
-                          count == 1 ? '1 possible match' : '$count possible matches',
+                          count == 1
+                              ? '1 moguće poklapanje'
+                              : '$count mogućih poklapanja',
+                          count == 1
+                              ? '1 possible match'
+                              : '$count possible matches',
                         ),
                   style: const TextStyle(
                     color: Colors.white,

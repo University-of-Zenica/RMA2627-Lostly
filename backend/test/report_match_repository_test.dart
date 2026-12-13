@@ -25,7 +25,7 @@ void main() {
             );
       addTearDown(database.close);
       await database.execute('SET search_path = pg_temp');
-      const versions = {1, 2, 3, 4, 5, 6, 7, 13, 14, 19, 20, 23};
+      const versions = {1, 2, 3, 4, 5, 6, 7, 13, 14, 19, 20, 23, 24, 25};
       final migrations =
           Directory('../database/migrations')
               .listSync()
@@ -62,6 +62,9 @@ void main() {
       final inactiveOwner = await id(
         "INSERT INTO users (name, email, password_hash, is_active) VALUES ('Inactive user', 'inactive@example.test', 'fixture', false) RETURNING user_id",
       );
+      final outsider = await id(
+        "INSERT INTO users (name, email, password_hash) VALUES ('Outsider', 'outsider@example.test', 'fixture') RETURNING user_id",
+      );
       final publicGroup = await id(
         '''
         INSERT INTO groups (name, created_by, is_private) VALUES ('Public', \$1, false) RETURNING group_id
@@ -76,6 +79,29 @@ void main() {
       );
       final category = await id(
         "INSERT INTO categories (name) VALUES ('Wallets') RETURNING category_id",
+      );
+      final community = await id(
+        '''
+        INSERT INTO communities (code, name, category, visibility, created_by)
+        VALUES ('ZAJ-TEST01', 'Private test', 'university', 'private', \$1)
+        RETURNING id
+        ''',
+        [lostOwner],
+      );
+      final event = await id(
+        '''
+        INSERT INTO community_events (
+          community_id, title, latitude, longitude, starts_at, ends_at, created_by
+        ) VALUES (\$1, 'Active test', 43.856, 18.410,
+          NOW() - INTERVAL '1 day', NOW() + INTERVAL '1 day', \$2)
+        RETURNING id
+        ''',
+        [community, lostOwner],
+      );
+      await database.execute(
+        "INSERT INTO community_members (community_id, user_id, role) "
+        "VALUES (\$1, \$2, 'admin'), (\$1, \$3, 'member')",
+        parameters: [community, lostOwner, foundOwner],
       );
 
       Future<String> existing({
@@ -94,6 +120,12 @@ void main() {
       );
 
       final publicReport = await existing(group: publicGroup);
+      await existing();
+      await database.execute(
+        'UPDATE item_reports SET community_id = \$1, community_event_id = \$2 '
+        'WHERE report_id = \$3',
+        parameters: [community, event, publicReport],
+      );
       await existing(group: privateGroup);
       await existing(owner: lostOwner);
       await existing(owner: inactiveOwner);
@@ -117,13 +149,56 @@ void main() {
           'photos': [],
         }),
       );
-      expect(publication?['matchCount'], 1);
-      final match = await database.execute(
-        'SELECT found_report_id, similarity_score FROM matches WHERE lost_report_id = \$1',
+      expect(publication?['matchCount'], 2);
+      final assigned = await database.execute(
+        'SELECT community_id::text, community_event_id::text '
+        'FROM item_reports WHERE report_id = \$1',
         parameters: [lostId],
+      );
+      expect(assigned.single[0], community);
+      expect(assigned.single[1], event);
+      final match = await database.execute(
+        'SELECT found_report_id, similarity_score FROM matches '
+        'WHERE lost_report_id = \$1 AND found_report_id = \$2',
+        parameters: [lostId, publicReport],
       );
       expect(match.single.first.toString(), publicReport);
       expect(match.single[1], '1.0000');
+      final orderedMatches = await repository.reportMatches(
+        reportId: lostId,
+        userId: lostOwner,
+      );
+      expect(
+        orderedMatches.first['id'],
+        await id(
+          'SELECT match_id FROM matches WHERE lost_report_id = \$1 AND found_report_id = \$2',
+          [lostId, publicReport],
+        ),
+      );
+      final memberReports = await repository.searchReports(
+        userId: lostOwner,
+        query: null,
+        status: null,
+        category: null,
+        daysBack: null,
+        group: null,
+        radiusKm: null,
+        latitude: 43.856,
+        longitude: 18.410,
+      );
+      final outsiderReports = await repository.searchReports(
+        userId: outsider,
+        query: null,
+        status: null,
+        category: null,
+        daysBack: null,
+        group: null,
+        radiusKm: null,
+        latitude: 43.856,
+        longitude: 18.410,
+      );
+      expect(memberReports.any((report) => report['id'] == lostId), isTrue);
+      expect(outsiderReports.any((report) => report['id'] == lostId), isFalse);
 
       final unprocessed = await existing();
       final previous = await existing();

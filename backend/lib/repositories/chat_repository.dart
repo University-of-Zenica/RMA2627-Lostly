@@ -6,6 +6,21 @@ class ChatRepository {
   ChatRepository(this._database);
 
   final Connection _database;
+  static const _communityReportAccess = '''
+    NOT EXISTS (
+      SELECT 1 FROM item_reports private_report
+      JOIN communities private_community
+        ON private_community.id = private_report.community_id
+      WHERE private_report.report_id IN (
+        COALESCE(c.related_item_id, m.found_report_id), m.lost_report_id
+      )
+        AND private_community.visibility = 'private'
+        AND NOT EXISTS (
+          SELECT 1 FROM community_members cm
+          WHERE cm.community_id = private_report.community_id AND cm.user_id = \$1
+        )
+    )
+  ''';
 
   /// Razgovori korisnika, najnoviji prvi.
   Future<List<Map<String, Object?>>> conversations(
@@ -34,6 +49,7 @@ class ChatRepository {
       'WHERE conversation_id = c.conversation_id '
       'ORDER BY sent_at DESC LIMIT 1) last ON TRUE '
       'WHERE (\$2::uuid IS NULL OR c.conversation_id = \$2::uuid) '
+      'AND $_communityReportAccess '
       'ORDER BY COALESCE(last.sent_at, c.created_at) DESC',
       parameters: [userId, conversationId],
     );
@@ -82,6 +98,21 @@ class ChatRepository {
         if (users.isEmpty) return null;
         final members = {users.first[0].toString(), users.first[1].toString()};
         if (members.length != 2 || !members.contains(userId)) return null;
+        final visible = await tx.execute(
+          '''SELECT 1 FROM matches m
+          WHERE m.match_id = \$1 AND NOT EXISTS (
+            SELECT 1 FROM item_reports r JOIN communities community
+              ON community.id = r.community_id
+            WHERE r.report_id IN (m.lost_report_id, m.found_report_id)
+              AND community.visibility = 'private'
+              AND NOT EXISTS (
+                SELECT 1 FROM community_members cm
+                WHERE cm.community_id = r.community_id AND cm.user_id = \$2
+              )
+          )''',
+          parameters: [matchId, userId],
+        );
+        if (visible.isEmpty) return null;
 
         final existing = await tx.execute(
           'SELECT conversation_id FROM conversations '
@@ -108,9 +139,12 @@ class ChatRepository {
 
   Future<bool> isMember(String conversationId, String userId) async {
     final result = await _database.execute(
-      'SELECT 1 FROM conversation_members '
-      'WHERE conversation_id = \$1 AND user_id = \$2',
-      parameters: [conversationId, userId],
+      '''SELECT 1 FROM conversation_members cm
+      JOIN conversations c ON c.conversation_id = cm.conversation_id
+      LEFT JOIN matches m ON m.match_id = c.related_match_id
+      WHERE cm.conversation_id = \$2 AND cm.user_id = \$1
+        AND $_communityReportAccess''',
+      parameters: [userId, conversationId],
     );
     return result.isNotEmpty;
   }
@@ -167,7 +201,16 @@ class ChatRepository {
     final result = await _database.execute(
       'SELECT m.image FROM messages m '
       'JOIN conversation_members c ON c.conversation_id = m.conversation_id '
-      'WHERE m.message_id = \$1 AND c.user_id = \$2',
+      'JOIN conversations conversation ON conversation.conversation_id = c.conversation_id '
+      'LEFT JOIN matches linked_match ON linked_match.match_id = conversation.related_match_id '
+      'WHERE m.message_id = \$1 AND c.user_id = \$2 AND NOT EXISTS ('
+      'SELECT 1 FROM item_reports private_report '
+      'JOIN communities private_community ON private_community.id = private_report.community_id '
+      'WHERE private_report.report_id IN ('
+      'COALESCE(conversation.related_item_id, linked_match.found_report_id), linked_match.lost_report_id) '
+      'AND private_community.visibility = \'private\' AND NOT EXISTS ('
+      'SELECT 1 FROM community_members cm WHERE cm.community_id = private_report.community_id '
+      'AND cm.user_id = \$2))',
       parameters: [messageId, userId],
     );
     return result.isEmpty ? null : result.first[0] as Uint8List?;

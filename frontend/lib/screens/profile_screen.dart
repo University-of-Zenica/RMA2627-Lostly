@@ -15,6 +15,7 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_list_screen.dart';
 import 'chat_screen.dart';
+import 'communities_screen.dart';
 import 'edit_profile_screen.dart';
 import 'settings_screen.dart';
 
@@ -366,9 +367,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
               (route) => route.settings.name == '/home' || route.isFirst,
             );
           } else if (index == 2) {
-            _showProfileList(
-              context.tr('Zajednice', 'Communities'),
-              snapshot.data?.summary.communityNames ?? const [],
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    CommunitiesScreen(user: _user, api: widget.apiService),
+              ),
             );
           } else if (index == 3) {
             _openChats();
@@ -376,8 +379,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                builder: (_) =>
-                    MapScreen(api: widget.apiService, user: _user),
+                builder: (_) => MapScreen(api: widget.apiService, user: _user),
               ),
             );
           }

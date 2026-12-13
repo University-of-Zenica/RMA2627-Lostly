@@ -7,6 +7,7 @@ import 'package:shelf/shelf.dart';
 import 'controllers/auth_controller.dart';
 import 'controllers/catalog_controller.dart';
 import 'controllers/chat_controller.dart';
+import 'controllers/community_controller.dart';
 import 'controllers/health_controller.dart';
 import 'controllers/match_controller.dart';
 import 'controllers/notification_controller.dart';
@@ -15,6 +16,7 @@ import 'controllers/user_settings_controller.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/catalog_repository.dart';
 import 'repositories/chat_repository.dart';
+import 'repositories/community_repository.dart';
 import 'repositories/match_repository.dart';
 import 'repositories/notification_repository.dart';
 import 'repositories/report_repository.dart';
@@ -44,5 +46,6 @@ Handler createApiHandler(
     UserSettingsRepository(database),
   ),
   chatController: ChatController(ChatRepository(database)),
+  communityController: CommunityController(CommunityRepository(database)),
   jwtService: jwtService,
 ).router.call;

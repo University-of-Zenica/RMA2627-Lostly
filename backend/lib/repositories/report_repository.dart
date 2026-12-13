@@ -71,17 +71,39 @@ class ReportRepository {
         INSERT INTO item_reports (
           report_id, user_id, category_id, title, description, type,
           private_detail, location_name, location_lat, location_lng, location_radius_m,
-          occurred_on, occurred_time, colors, group_id, event_id
+          occurred_on, occurred_time, colors, group_id, event_id,
+          community_id, community_event_id
         )
         SELECT (d->>'id')::uuid, \$1, c.category_id, d->>'title',
           NULLIF(d->>'description', ''), d->>'type', NULLIF(d->>'privateDetail', ''),
           d->>'location', ROUND((d->>'latitude')::numeric, 3),
           ROUND((d->>'longitude')::numeric, 3), (d->>'radius')::int,
           (d->>'occurredOn')::date, d->>'occurredTime',
-          ARRAY(SELECT jsonb_array_elements_text(d->'colors')), g.group_id, e.event_id
+          ARRAY(SELECT jsonb_array_elements_text(d->'colors')), g.group_id, e.event_id,
+          zone.community_id, zone.id
         FROM input JOIN categories c ON c.name = d->>'category'
         LEFT JOIN groups g ON g.group_id = (d->>'groupId')::uuid
         LEFT JOIN events e ON e.event_id = (d->>'eventId')::uuid AND e.group_id = g.group_id
+        LEFT JOIN LATERAL (
+          SELECT ce.id, ce.community_id
+          FROM community_events ce
+          JOIN community_members cm ON cm.community_id = ce.community_id
+            AND cm.user_id = \$1
+          WHERE ce.starts_at <= NOW() AND ce.ends_at >= NOW()
+            AND ce.latitude IS NOT NULL AND ce.longitude IS NOT NULL
+            AND 6371000 * 2 * ASIN(SQRT(
+              POWER(SIN(RADIANS(
+                ce.latitude::double precision - (d->>'latitude')::double precision
+              ) / 2), 2) +
+              COS(RADIANS((d->>'latitude')::double precision)) *
+              COS(RADIANS(ce.latitude::double precision)) *
+              POWER(SIN(RADIANS(
+                ce.longitude::double precision - (d->>'longitude')::double precision
+              ) / 2), 2)
+            )) <= ce.radius_meters
+          ORDER BY ce.starts_at DESC, ce.id
+          LIMIT 1
+        ) zone ON TRUE
         WHERE (d->>'eventId' IS NULL OR e.event_id IS NOT NULL)
           AND (d->>'groupId' IS NULL OR (g.group_id IS NOT NULL AND (
             NOT g.is_private OR EXISTS (
@@ -153,10 +175,15 @@ class ReportRepository {
   static const _eligibleMatchReports = '''
     FROM item_reports r JOIN users owner ON owner.user_id = r.user_id
     LEFT JOIN groups visibility ON visibility.group_id = r.group_id
+    LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id
   ''';
 
   static const _matchEligibility = '''
     r.status = 'OPEN' AND owner.is_active AND NOT COALESCE(visibility.is_private, FALSE)
+    AND (community_visibility.visibility IS DISTINCT FROM 'private' OR EXISTS (
+      SELECT 1 FROM community_members cm
+      WHERE cm.community_id = r.community_id AND cm.user_id = r.user_id
+    ))
   ''';
 
   ReportMatchEvidence _matchEvidence(ResultRow row) => ReportMatchEvidence(
@@ -196,9 +223,21 @@ class ReportRepository {
             SELECT 1 FROM matches m
             WHERE m.lost_report_id = CASE WHEN r.type = 'LOST' THEN r.report_id ELSE source.report_id END
               AND m.found_report_id = CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE source.report_id END
-          )
+          ),
+          r.community_event_id IS NOT NULL
+            AND r.community_event_id = source.community_event_id,
+          r.community_id IS NOT NULL AND r.community_id = source.community_id
         $_eligibleMatchReports JOIN item_reports source ON source.report_id = \$1
+        LEFT JOIN communities source_community ON source_community.id = source.community_id
         WHERE $_matchEligibility
+          AND (source_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
+            SELECT 1 FROM community_members cm
+            WHERE cm.community_id = source.community_id AND cm.user_id = r.user_id
+          ))
+          AND (community_visibility.visibility IS DISTINCT FROM 'private' OR EXISTS (
+            SELECT 1 FROM community_members cm
+            WHERE cm.community_id = r.community_id AND cm.user_id = source.user_id
+          ))
           AND r.category_id = source.category_id AND r.type <> source.type
           AND r.user_id <> source.user_id
           AND COALESCE(r.occurred_on, (r.created_at AT TIME ZONE 'UTC')::date)
@@ -214,13 +253,19 @@ class ReportRepository {
               candidate[0].toString(),
               reportMatchScore(evidence, _matchEvidence(candidate)),
               candidate[11] as bool,
+              candidate[12] as bool,
+              candidate[13] as bool,
             ),
         ]..sort((left, right) {
+          final eventOrder = (right.$4 ? 1 : 0).compareTo(left.$4 ? 1 : 0);
+          if (eventOrder != 0) return eventOrder;
+          final communityOrder = (right.$5 ? 1 : 0).compareTo(left.$5 ? 1 : 0);
+          if (communityOrder != 0) return communityOrder;
           final scoreOrder = right.$2.compareTo(left.$2);
           return scoreOrder == 0 ? left.$1.compareTo(right.$1) : scoreOrder;
         });
     final selected = [
-      for (final (candidateId, score, alreadyMatched) in ranked.take(20))
+      for (final (candidateId, score, alreadyMatched, _, _) in ranked.take(20))
         if (score >= matchScoreThreshold && !alreadyMatched)
           {
             'lost': isLost ? reportId : candidateId,
@@ -276,13 +321,17 @@ class ReportRepository {
       'r.location_name, c.name AS category, g.name AS group_name, '
       'u.name AS reporter_name, '
       '(SELECT p.photo_url FROM item_photos p '
-      'WHERE p.report_id = r.report_id ORDER BY p.position, p.created_at LIMIT 1) AS photo_url, r.location_lat::float8,r.location_lng::float8 '
+      'WHERE p.report_id = r.report_id ORDER BY p.position, p.created_at LIMIT 1) AS photo_url, r.location_lat::float8,r.location_lng::float8, '
+      'r.community_id::text, r.community_event_id::text '
       'FROM item_reports r '
       'JOIN categories c ON c.category_id = r.category_id '
       'JOIN users u ON u.user_id = r.user_id '
       'LEFT JOIN groups g ON g.group_id = r.group_id '
+      'LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id '
       'WHERE r.status = \'OPEN\' AND (NOT COALESCE(g.is_private, FALSE) OR EXISTS '
       '(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$9::uuid)) '
+      'AND (community_visibility.visibility IS DISTINCT FROM \'private\' OR EXISTS '
+      '(SELECT 1 FROM community_members cm WHERE cm.community_id = r.community_id AND cm.user_id = \$9::uuid)) '
       '''AND NOT EXISTS (SELECT 1 FROM regexp_split_to_table(trim(COALESCE(\$1::text,'')), '[[:space:]]+') term
         WHERE strpos(lower(concat_ws(' ',r.title,r.description,r.location_name,c.name)),lower(term)) = 0) '''
       'AND (\$2::text IS NULL OR r.type = \$2) '
@@ -339,6 +388,8 @@ class ReportRepository {
         'photoUrl': row[9],
         'latitude': row[10],
         'longitude': row[11],
+        'communityId': row[12],
+        'eventId': row[13],
       };
     }).toList();
     await _resolvePhotos(reports);
@@ -360,12 +411,17 @@ class ReportRepository {
       '(m.lost_report_id, m.found_report_id)), '
       '(SELECT p.status FROM matches m JOIN pickup_requests p USING (match_id) '
       'WHERE r.report_id IN (m.lost_report_id, m.found_report_id) '
-      'ORDER BY p.created_at DESC LIMIT 1), r.private_detail, r.occurred_on::text, r.occurred_time '
+      'ORDER BY p.created_at DESC LIMIT 1), r.private_detail, r.occurred_on::text, r.occurred_time, '
+      'r.community_id::text, r.community_event_id::text '
       'FROM item_reports r '
       'JOIN categories c ON c.category_id = r.category_id '
       'JOIN users u ON u.user_id = r.user_id '
       'LEFT JOIN groups g ON g.group_id = r.group_id '
-      'WHERE r.user_id = \$1 AND (\$2::uuid IS NULL OR r.report_id = \$2) ORDER BY r.created_at DESC',
+      'LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id '
+      'WHERE r.user_id = \$1 AND (\$2::uuid IS NULL OR r.report_id = \$2) '
+      'AND (community_visibility.visibility IS DISTINCT FROM \'private\' OR EXISTS '
+      '(SELECT 1 FROM community_members cm WHERE cm.community_id = r.community_id AND cm.user_id = \$1)) '
+      'ORDER BY r.created_at DESC',
       parameters: [userId, reportId],
     );
     final reports = result.map<Map<String, Object?>>((row) {
@@ -388,6 +444,8 @@ class ReportRepository {
         'privateDetail': row[14],
         'occurredOn': row[15],
         'occurredTime': row[16],
+        'communityId': row[17],
+        'eventId': row[18],
       };
     }).toList();
     await _resolvePhotos(reports);
@@ -411,8 +469,17 @@ class ReportRepository {
       'JOIN users candidate_user ON candidate_user.user_id = candidate.user_id '
       'LEFT JOIN pickup_requests pickup ON pickup.match_id = m.match_id '
       'LEFT JOIN users requester ON requester.user_id = pickup.user_id '
+      'LEFT JOIN communities owned_community ON owned_community.id = owned.community_id '
+      'LEFT JOIN communities candidate_community ON candidate_community.id = candidate.community_id '
       'WHERE owned.report_id = \$1 AND owned.user_id = \$2 '
-      'ORDER BY m.similarity_score DESC NULLS LAST, m.created_at DESC',
+      'AND (owned_community.visibility IS DISTINCT FROM \'private\' OR EXISTS '
+      '(SELECT 1 FROM community_members cm WHERE cm.community_id = owned.community_id AND cm.user_id = \$2)) '
+      'AND (candidate_community.visibility IS DISTINCT FROM \'private\' OR EXISTS '
+      '(SELECT 1 FROM community_members cm WHERE cm.community_id = candidate.community_id AND cm.user_id = \$2)) '
+      'ORDER BY (owned.community_event_id IS NOT NULL AND '
+      'candidate.community_event_id = owned.community_event_id) DESC, '
+      '(owned.community_id IS NOT NULL AND candidate.community_id = owned.community_id) DESC, '
+      'm.similarity_score DESC NULLS LAST, m.created_at DESC',
       parameters: [reportId, userId],
     );
     return result.map((row) {
@@ -496,11 +563,16 @@ class ReportRepository {
           d->>'description', d->>'location', (d->>'occurredAt')::timestamptz,
           (d->>'latitude')::numeric, (d->>'longitude')::numeric
         FROM item_reports r LEFT JOIN groups g USING(group_id)
+        LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id
         CROSS JOIN (SELECT \$3::jsonb AS d) draft
         WHERE r.report_id = \$1 AND r.status = 'OPEN'
           AND (r.user_id = \$2 OR NOT COALESCE(g.is_private, false)
             OR EXISTS (SELECT 1 FROM group_members gm
               WHERE gm.group_id = r.group_id AND gm.user_id = \$2))
+          AND (community_visibility.visibility IS DISTINCT FROM 'private' OR EXISTS (
+            SELECT 1 FROM community_members cm
+            WHERE cm.community_id = r.community_id AND cm.user_id = \$2
+          ))
         ON CONFLICT (incident_id) DO NOTHING
         RETURNING incident_id
       )
@@ -616,8 +688,14 @@ class ReportRepository {
            SELECT 1 FROM matches m JOIN pickup_requests p USING(match_id)
            JOIN return_confirmations c USING(request_id) WHERE m.found_report_id = f.report_id)))
       FROM item_reports r JOIN users u USING(user_id) LEFT JOIN groups g ON g.group_id=r.group_id
-      WHERE r.report_id = \$1 AND (r.user_id = \$2 OR (r.status = 'OPEN' AND (NOT COALESCE(g.is_private,false)
-      OR EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$2))))''',
+      LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id
+      WHERE r.report_id = \$1
+        AND (community_visibility.visibility IS DISTINCT FROM 'private' OR EXISTS (
+          SELECT 1 FROM community_members cm
+          WHERE cm.community_id = r.community_id AND cm.user_id = \$2
+        ))
+        AND (r.user_id = \$2 OR (r.status = 'OPEN' AND (NOT COALESCE(g.is_private,false)
+        OR EXISTS(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$2))))''',
       parameters: [id, userId],
     );
     if (rows.isEmpty) return null;
@@ -652,10 +730,20 @@ class ReportRepository {
       JOIN item_reports found ON found.report_id = m.found_report_id
       JOIN item_reports mine ON mine.report_id = m.lost_report_id
       LEFT JOIN groups g ON g.group_id = found.group_id
+      LEFT JOIN communities found_community ON found_community.id = found.community_id
+      LEFT JOIN communities mine_community ON mine_community.id = mine.community_id
       WHERE found.report_id = \$1 AND m.match_id = \$2 AND mine.user_id = \$3
         AND found.user_id <> mine.user_id AND mine.status = 'OPEN' AND found.status = 'OPEN'
         AND (NOT COALESCE(g.is_private,false) OR EXISTS (
           SELECT 1 FROM group_members gm WHERE gm.group_id = g.group_id AND gm.user_id = mine.user_id))
+        AND (found_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
+          SELECT 1 FROM community_members cm
+          WHERE cm.community_id = found.community_id AND cm.user_id = mine.user_id
+        ))
+        AND (mine_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
+          SELECT 1 FROM community_members cm
+          WHERE cm.community_id = mine.community_id AND cm.user_id = mine.user_id
+        ))
       ON CONFLICT (match_id) DO UPDATE SET match_id = EXCLUDED.match_id
         WHERE pickup_requests.user_id = EXCLUDED.user_id
       RETURNING request_id''',

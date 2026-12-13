@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import '../config/config.dart';
 import '../models/chat_message.dart';
 import '../models/chat_preview.dart';
+import '../models/community.dart';
 import '../models/item_report.dart';
 import '../models/lostly_notification.dart';
 import '../models/lostly_settings.dart';
@@ -348,6 +349,90 @@ class LostlyApiService {
       for (final event in json['events'] as List<dynamic>)
         EventZone.fromJson(event as Map<String, dynamic>),
     ];
+  }
+
+  Future<List<CommunitySummary>> getMyCommunities() async {
+    final json = await _request('GET', '/communities/my');
+    return [
+      for (final community in json['communities'] as List<dynamic>)
+        CommunitySummary.fromJson(community as Map<String, dynamic>),
+    ];
+  }
+
+  Future<List<CommunitySummary>> discoverCommunities() async {
+    final json = await _request('GET', '/communities/discover');
+    return [
+      for (final community in json['communities'] as List<dynamic>)
+        CommunitySummary.fromJson(community as Map<String, dynamic>),
+    ];
+  }
+
+  Future<CommunityCreationResult> createCommunity({
+    required String name,
+    required String category,
+    required String visibility,
+    Map<String, Object?>? event,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/communities',
+      body: {
+        'name': name,
+        'category': category,
+        'visibility': visibility,
+        if (event != null) 'event': event,
+      },
+    );
+    return CommunityCreationResult.fromJson(json);
+  }
+
+  Future<CommunityDetails> getCommunityDetails(String id) async =>
+      CommunityDetails.fromJson(await _request('GET', '/communities/$id'));
+
+  Future<CommunityEvent> createCommunityEvent(
+    String communityId,
+    Map<String, Object?> event,
+  ) async {
+    final json = await _request(
+      'POST',
+      '/communities/$communityId/events',
+      body: event,
+    );
+    return CommunityEvent.fromJson(json['event'] as Map<String, dynamic>);
+  }
+
+  Future<CommunityEvent> getCommunityEvent(String eventId) async {
+    final json = await _request('GET', '/communities/events/$eventId');
+    return CommunityEvent.fromJson(json['event'] as Map<String, dynamic>);
+  }
+
+  Future<CommunityInvitePreview> previewCommunityInvite(String code) async =>
+      CommunityInvitePreview.fromJson(
+        await _request('GET', '/communities/invites/preview/$code'),
+      );
+
+  Future<String> joinCommunity({
+    String? inviteCode,
+    String? communityId,
+  }) async {
+    final json = await _request(
+      'POST',
+      '/communities/join',
+      body: {
+        if (inviteCode != null) 'invite_code': inviteCode,
+        if (communityId != null) 'community_id': communityId,
+      },
+    );
+    return json['communityId'] as String;
+  }
+
+  Future<CommunityInvite> regenerateCommunityInvite(String communityId) async {
+    final json = await _request(
+      'POST',
+      '/communities/$communityId/invites/regenerate',
+      body: {},
+    );
+    return CommunityInvite.fromJson(json['invite'] as Map<String, dynamic>);
   }
 
   Future<List<String>> getGroups() async {

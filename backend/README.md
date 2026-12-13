@@ -39,6 +39,31 @@ Authenticated account endpoints:
 - `GET` and `PATCH /api/users/me/settings` read and save notification,
   location, theme, and language preferences.
 
+Communities and events:
+
+- `GET /api/communities/my` and `GET /api/communities/discover` list joined
+  communities and public communities available to join.
+- `POST /api/communities` accepts `name`, `category`, `visibility`, and an
+  optional `event` object. Event fields are `title`, `locationText`,
+  `latitude`, `longitude`, `radiusMeters`, `startsAt`, and `endsAt`.
+- `GET /api/communities/:id` returns community details, members, open reports,
+  matches, and the active event. `POST /api/communities/:id/events` adds an
+  event; `GET /api/communities/events/:eventId` returns its zone counts.
+- `GET /api/communities/invites/preview/:code` previews a valid invite without
+  authentication. `POST /api/communities/join` accepts either `invite_code`
+  or a public `community_id`.
+- `POST /api/communities/:id/invites/regenerate` revokes existing invites and
+  creates a new seven-day invite. Community creation and invite regeneration
+  return the invite code and slug.
+
+All community endpoints except invite preview require authentication. Private
+community reports and details are visible only to current members. Publishing a
+report inside an active event zone automatically associates it with that
+community and event. Those associations are returned as `communityId` and
+`eventId` on report payloads. The database stores the community-event relation
+in `community_event_id`, keeping the existing `event_id` relation to legacy
+group events intact.
+
 The matching schema changes are applied by the ordered SQL migrations in
 `database/migrations/`.
 

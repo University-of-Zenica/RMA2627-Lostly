@@ -15,6 +15,7 @@ import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'chat_list_screen.dart';
+import 'communities_screen.dart';
 import 'home_screen.dart';
 import 'item_details_screen.dart';
 import 'profile_screen.dart';
@@ -417,14 +418,7 @@ class _MapScreenState extends State<MapScreen> {
           .popUntil((route) => route.settings.name == '/home' || route.isFirst);
     }
     if (index == 2) {
-      _open(
-        SearchResultsScreen(
-          api: api,
-          user: user,
-          query: '',
-          filters: const SearchFilters(myGroups: true, radiusKm: null),
-        ),
-      );
+      _open(CommunitiesScreen(user: user, api: api));
     }
     if (index == 3) _open(ChatListScreen(user: user, apiService: api));
     if (index == 4) _open(ProfileScreen(user: user, apiService: api));

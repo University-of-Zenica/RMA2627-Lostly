@@ -4,6 +4,7 @@ import 'package:shelf/shelf.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
 import '../controllers/chat_controller.dart';
+import '../controllers/community_controller.dart';
 import '../controllers/health_controller.dart';
 import '../controllers/match_controller.dart';
 import '../controllers/notification_controller.dart';
@@ -22,6 +23,7 @@ class ApiRoutes {
     required this.notificationController,
     required this.userSettingsController,
     required this.chatController,
+    required this.communityController,
     required this.jwtService,
   });
 
@@ -33,6 +35,7 @@ class ApiRoutes {
   final NotificationController notificationController;
   final UserSettingsController userSettingsController;
   final ChatController chatController;
+  final CommunityController communityController;
   final JwtService jwtService;
 
   Router get router {
@@ -46,6 +49,41 @@ class ApiRoutes {
     router.get('/api/categories', catalogController.categories);
     router.get('/api/groups', catalogController.groups);
     router.get('/api/events', _protected(catalogController.events));
+    router.get('/api/communities/my', _protected(communityController.my));
+    router.get(
+      '/api/communities/discover',
+      _protected(communityController.discover),
+    );
+    router.post('/api/communities', _protected(communityController.create));
+    router.get(
+      '/api/communities/invites/preview/<code>',
+      (request, code) => communityController.previewInvite(request, code),
+    );
+    router.post('/api/communities/join', _protected(communityController.join));
+    router.get(
+      '/api/communities/events/<eventId>',
+      (request, eventId) => _protected(
+        (request) => communityController.eventDetails(request, eventId),
+      )(request),
+    );
+    router.post(
+      '/api/communities/<id>/events',
+      (request, id) => _protected(
+        (request) => communityController.createEvent(request, id),
+      )(request),
+    );
+    router.post(
+      '/api/communities/<id>/invites/regenerate',
+      (request, id) => _protected(
+        (request) => communityController.regenerateInvite(request, id),
+      )(request),
+    );
+    router.get(
+      '/api/communities/<id>',
+      (request, id) => _protected(
+        (request) => communityController.details(request, id),
+      )(request),
+    );
     router.get(
       '/api/reports',
       (Request request) => request.headers.containsKey('authorization')

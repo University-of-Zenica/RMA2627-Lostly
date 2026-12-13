@@ -16,15 +16,35 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'profile_screen.dart';
 
+int _nearestReportRadius(int? requestedRadius) {
+  final radius = requestedRadius ?? 200;
+  return [200, 500, 1000].reduce(
+    (nearest, candidate) =>
+        (candidate - radius).abs() < (nearest - radius).abs()
+        ? candidate
+        : nearest,
+  );
+}
+
 class ReportItemScreen extends StatefulWidget {
   const ReportItemScreen({
     super.key,
     required this.api,
     this.initialFound = false,
+    this.initialCommunityId,
+    this.initialEventId,
+    this.initialLocation,
+    this.initialCenter,
+    this.initialRadiusMeters,
   });
-  final bool initialFound;
 
+  final bool initialFound;
   final LostlyApiService api;
+  final String? initialCommunityId;
+  final String? initialEventId;
+  final String? initialLocation;
+  final LatLng? initialCenter;
+  final int? initialRadiusMeters;
 
   @override
   State<ReportItemScreen> createState() => _ReportItemScreenState();
@@ -48,13 +68,21 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   var _busy = false;
   var _locating = false;
   var _showMoreColors = false;
-  var _center = _cityCenter;
-  var _radius = 200;
+  late LatLng _center = widget.initialCenter ?? _cityCenter;
+  late int _radius = _nearestReportRadius(widget.initialRadiusMeters);
   var _date = DateUtils.dateOnly(DateTime.now());
   String? _time;
   String? _category;
   Map<String, dynamic>? _destination;
   ItemReport? _published;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialLocation != null) {
+      _place.text = widget.initialLocation!;
+    }
+  }
 
   Future<(List<String>, List<Map<String, dynamic>>)> _loadOptions() async {
     final categories = widget.api.getCategories();
@@ -306,6 +334,8 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         'colors': _colors.toList(),
         'groupId': _destination?['groupId'],
         'eventId': _destination?['eventId'],
+        'communityId': widget.initialCommunityId,
+        'communityEventId': widget.initialEventId,
         'location': _place.text.trim(),
         'latitude': _center.latitude,
         'longitude': _center.longitude,

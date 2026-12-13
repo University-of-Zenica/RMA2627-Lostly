@@ -17,6 +17,17 @@ class NotificationRepository {
       WHEN 'rejected' THEN COALESCE(s.notify_request_status, TRUE)
       ELSE TRUE
     END
+      AND (n.report_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM item_reports private_report
+        JOIN communities private_community
+          ON private_community.id = private_report.community_id
+        WHERE private_report.report_id = n.report_id
+          AND private_community.visibility = 'private'
+          AND NOT EXISTS (
+            SELECT 1 FROM community_members cm
+            WHERE cm.community_id = private_report.community_id AND cm.user_id = \$1
+          )
+      ))
   ''';
 
   Future<List<Map<String, Object?>>> list(String userId) async {
