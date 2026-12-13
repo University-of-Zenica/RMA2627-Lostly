@@ -51,6 +51,28 @@ class ItemReport {
   bool get isFound => type == 'FOUND';
   bool get isClosed => status == 'CLOSED';
 
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'title': title,
+    'description': description,
+    'type': type,
+    'createdAt': createdAt.toIso8601String(),
+    'location': location,
+    'category': category,
+    'group': group,
+    'reporter': reporter,
+    'photoUrl': photoUrl,
+    'latitude': latitude,
+    'longitude': longitude,
+    'status': status,
+    'closedReason': closedReason,
+    'matchCount': matchCount,
+    'requestStatus': requestStatus,
+    'privateDetail': privateDetail,
+    'occurredOn': occurredOn,
+    'occurredTime': occurredTime,
+  };
+
   ItemReport copyWith({
     String? title,
     String? description,

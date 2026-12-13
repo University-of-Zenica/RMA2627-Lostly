@@ -10,6 +10,7 @@ import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 
 import 'helpers/memory_auth_storage.dart';
+import 'support/memory_local_state_storage.dart';
 
 void main() {
   testWidgets('Lostly shows splash before its welcome screen', (
@@ -71,6 +72,7 @@ void main() {
           '{"token":"saved.jwt.token","user":{"id":"user-id","name":"Alden Camdzic","email":"alden@example.test"}}';
     final api = LostlyApiService(
       authStorage: storage,
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         if (request.url.path == '/api/reports') {
           return _jsonResponse({'reports': [], 'count': 0});

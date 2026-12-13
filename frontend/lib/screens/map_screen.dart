@@ -18,6 +18,7 @@ import 'chat_list_screen.dart';
 import 'communities_screen.dart';
 import 'home_screen.dart';
 import 'item_details_screen.dart';
+import 'location_permission_screen.dart';
 import 'profile_screen.dart';
 
 /// Posvjetljuje mapu i smanjuje boje da se pinovi bolje vide.
@@ -90,17 +91,20 @@ class _MapScreenState extends State<MapScreen> {
           previous != point) {
         await _load(fit: !requestPermission);
       }
-    } else if (requestPermission) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            context.tr(
-              'Lokacija nije dostupna. Provjerite dozvole i postavke.',
-              'Location is unavailable. Check permissions and settings.',
-            ),
-          ),
-        ),
+    } else {
+      final selected = await LocationPermissionScreen.show(
+        context,
+        api: api,
+        initialCenter: _reports.isNotEmpty
+            ? LatLng(_reports.first.latitude!, _reports.first.longitude!)
+            : null,
       );
+      if (!mounted || selected == null) return;
+      _map.move(selected, 15.5);
+      setState(() {});
+      if (_filters.radiusKm != null && _filters.center == null) {
+        await _load(fit: false);
+      }
     }
   }
 

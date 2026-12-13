@@ -13,6 +13,8 @@ import 'package:lostly/screens/item_details_screen.dart';
 import 'package:lostly/screens/map_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 
+import 'support/memory_local_state_storage.dart';
+
 void main() {
   testWidgets('Home fits distant coordinate pins and opens shared reports', (
     tester,
@@ -35,6 +37,9 @@ void main() {
         },
     ];
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
+      deviceLocation: ({required allowed, requestPermission = false}) async =>
+          const LatLng(44.54, 18.67),
       client: MockClient((request) async {
         final data = switch (request.url.path) {
           '/api/reports' => () {

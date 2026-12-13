@@ -15,6 +15,7 @@ import 'communities_screen.dart';
 import 'report_item_screen.dart';
 import '../app/language.dart';
 import '../components/report_photo.dart';
+import '../components/skeleton_report_card.dart';
 import 'profile_screen.dart';
 import 'item_details_screen.dart';
 import 'map_screen.dart';
@@ -77,6 +78,8 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _api = widget.apiService ?? LostlyApiService.shared;
     _api.reportPublicationCount.addListener(_reportPublished);
+    _api.offlineStatus.addListener(_offlineChanged);
+    _api.cachedReportsSyncedAt.addListener(_offlineChanged);
     _user = widget.user;
     _reload();
   }
@@ -119,6 +122,10 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _oldestFirst = false;
   void _reportPublished() => setState(_reload);
 
+  void _offlineChanged() {
+    if (mounted) setState(() {});
+  }
+
   Future<void> _openMatches() async {
     await Navigator.of(
       context,
@@ -145,6 +152,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _api.reportPublicationCount.removeListener(_reportPublished);
+    _api.offlineStatus.removeListener(_offlineChanged);
+    _api.cachedReportsSyncedAt.removeListener(_offlineChanged);
     _queryController.dispose();
     super.dispose();
   }
@@ -286,6 +295,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
               const SizedBox(height: 8),
+              if (_api.offlineStatus.value) ...[
+                _OfflineBanner(
+                  syncedAt: _api.cachedReportsSyncedAt.value,
+                  onRetry: () => setState(_reload),
+                ),
+                const SizedBox(height: 16),
+              ],
               const LocalizedText(
                 'Izgubljeno i pronađeno',
                 'Lost and found',
@@ -368,6 +384,30 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   ),
+                  if (_api.offlineStatus.value)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: context.panelOutline,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          child: Text(
+                            context.tr('Sačuvano', 'Saved'),
+                            style: TextStyle(
+                              color: context.panelMuted,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   TextButton(
                     onPressed: () => setState(() {
                       _oldestFirst = !_oldestFirst;
@@ -385,9 +425,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 future: _reports,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Center(child: CircularProgressIndicator()),
+                    return const Column(
+                      children: [
+                        SkeletonReportCard(),
+                        SizedBox(height: 12),
+                        SkeletonReportCard(),
+                        SizedBox(height: 12),
+                        SkeletonReportCard(),
+                      ],
                     );
                   }
                   if (snapshot.hasError) {
@@ -430,10 +475,14 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.of(context).push<bool>(
-          MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
-        ),
-        backgroundColor: LostlyColors.signal,
+        onPressed: _api.offlineStatus.value
+            ? null
+            : () => Navigator.of(context).push<bool>(
+                MaterialPageRoute(builder: (_) => ReportItemScreen(api: _api)),
+              ),
+        backgroundColor: _api.offlineStatus.value
+            ? context.panelOutline
+            : LostlyColors.signal,
         foregroundColor: LostlyColors.graphite,
         icon: const Icon(Icons.add),
         label: Text(context.tr('Prijavi predmet', 'Report an item')),
@@ -452,6 +501,76 @@ class _HomeScreenState extends State<HomeScreen> {
             _openProfile();
           }
         },
+      ),
+    );
+  }
+}
+
+class _OfflineBanner extends StatelessWidget {
+  const _OfflineBanner({required this.syncedAt, required this.onRetry});
+
+  final DateTime? syncedAt;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = syncedAt;
+    final syncedTime = time == null
+        ? '--:--'
+        : '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF202328),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.wifi_off, color: LostlyColors.signal, size: 23),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const LocalizedText(
+                  'Nema internet veze',
+                  'No internet connection',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  time == null
+                      ? context.tr(
+                          'Nema ranije sačuvanih prijava za prikaz.',
+                          'No previously saved reports are available.',
+                        )
+                      : context.tr(
+                          'Prikazujemo prijave sačuvane u $syncedTime',
+                          'Showing reports saved at $syncedTime',
+                        ),
+                  style: const TextStyle(
+                    color: Color(0xFFCFD2D6),
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: onRetry,
+            style: TextButton.styleFrom(
+              foregroundColor: LostlyColors.signal,
+              minimumSize: const Size(54, 38),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: const LocalizedText('Pokušaj', 'Retry'),
+          ),
+        ],
       ),
     );
   }

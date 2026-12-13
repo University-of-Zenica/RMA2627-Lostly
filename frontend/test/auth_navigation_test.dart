@@ -15,6 +15,7 @@ import 'package:lostly/screens/settings_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 
 import 'helpers/memory_auth_storage.dart';
+import 'support/memory_local_state_storage.dart';
 
 void main() {
   test('authenticated profile and report requests include the JWT', () async {
@@ -211,6 +212,7 @@ void main() {
   test('search filters are sent to the reports API', () async {
     late Uri requestUri;
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         requestUri = request.url;
         return _jsonResponse(200, {'reports': [], 'count': 0});
@@ -242,6 +244,7 @@ void main() {
   test('custom date and membership filters use the same request for count and results', () async {
     final requests = <Uri>[];
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         requests.add(request.url);
         return _jsonResponse(200, {'reports': []});
@@ -273,6 +276,7 @@ void main() {
         'a home card opens item details (English: $english, dark: $dark)',
         (tester) async {
           final api = LostlyApiService(
+            localStateStorage: MemoryLocalStateStorage(),
             client: MockClient((request) async {
               return switch (request.url.path) {
                 '/api/reports' => _jsonResponse(200, {
@@ -364,6 +368,7 @@ void main() {
   ) async {
     Uri? submittedUri;
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/reports':
@@ -411,6 +416,7 @@ void main() {
     tester,
   ) async {
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/reports':
@@ -581,6 +587,7 @@ void main() {
     var closed = false;
     String? closeReason;
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/reports':
@@ -666,6 +673,7 @@ void main() {
   ) async {
     final api = LostlyApiService(
       authStorage: MemoryAuthStorage(),
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/auth/login':
@@ -811,6 +819,7 @@ void main() {
   testWidgets('a successful registration opens the home feed', (tester) async {
     final api = LostlyApiService(
       authStorage: MemoryAuthStorage(),
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/auth/register':
@@ -853,6 +862,7 @@ void main() {
     ) async {
       final api = LostlyApiService(
         authStorage: MemoryAuthStorage(),
+        localStateStorage: MemoryLocalStateStorage(),
         client: MockClient((request) async {
           switch (request.url.path) {
             case '/api/reports':
@@ -943,6 +953,7 @@ void main() {
   ) async {
     final reportRequests = <Uri>[];
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         switch (request.url.path) {
           case '/api/reports':

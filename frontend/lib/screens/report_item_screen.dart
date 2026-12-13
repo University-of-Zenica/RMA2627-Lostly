@@ -14,6 +14,7 @@ import '../models/item_report.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'location_permission_screen.dart';
 import 'profile_screen.dart';
 
 int _nearestReportRadius(int? requestedRadius) {
@@ -52,7 +53,7 @@ class ReportItemScreen extends StatefulWidget {
 
 class _ReportItemScreenState extends State<ReportItemScreen> {
   static const _cityCenter = LatLng(43.8591, 18.431);
-  final _id = const Uuid().v4();
+  late String _id = const Uuid().v4();
   final _title = TextEditingController();
   final _description = TextEditingController();
   final _private = TextEditingController();
@@ -74,6 +75,8 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   String? _time;
   String? _category;
   Map<String, dynamic>? _destination;
+  String? _communityId;
+  String? _eventId;
   ItemReport? _published;
 
   @override
@@ -82,6 +85,119 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
     if (widget.initialLocation != null) {
       _place.text = widget.initialLocation!;
     }
+    _communityId = widget.initialCommunityId;
+    _eventId = widget.initialEventId;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initialize());
+  }
+
+  Future<void> _initialize() async {
+    final draft = await widget.api.getSavedReportDraft();
+    if (!mounted) return;
+    if (draft != null) {
+      final resume = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Text(context.tr('Sačuvani nacrt', 'Saved draft')),
+          content: Text(
+            context.tr(
+              'Pronašli smo nacrt vaše prijave. Želite li nastaviti ili ga obrisati?',
+              'We found a saved report draft. Would you like to continue or delete it?',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.tr('Obriši nacrt', 'Delete draft')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.tr('Nastavi', 'Continue')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (resume == true) {
+        _restoreDraft(draft);
+      } else {
+        await widget.api.clearSavedReportDraft();
+      }
+    }
+
+    if (!mounted) return;
+    final existingLocation = widget.api.searchLocation;
+    if (existingLocation != null) {
+      setState(() {
+        _center = existingLocation;
+        if (_place.text.trim().isEmpty) {
+          _place.text = context.tr('Moja lokacija', 'My location');
+        }
+      });
+      return;
+    }
+    final point = await widget.api.locate();
+    if (!mounted) return;
+    if (point != null) {
+      setState(() {
+        _center = point;
+        if (_place.text.trim().isEmpty) {
+          _place.text = context.tr('Moja lokacija', 'My location');
+        }
+      });
+      return;
+    }
+    final selected = await LocationPermissionScreen.show(
+      context,
+      api: widget.api,
+      initialCenter: _center,
+    );
+    if (!mounted || selected == null) return;
+    setState(() {
+      _center = selected;
+      if (_place.text.trim().isEmpty) {
+        _place.text = context.tr('Odabrana lokacija', 'Selected location');
+      }
+    });
+  }
+
+  void _restoreDraft(Map<String, dynamic> draft) {
+    final photos = (draft['photos'] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .map(base64Decode)
+        .toList();
+    final colors = (draft['colors'] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .toSet();
+    final center = draft['center'] as Map<String, dynamic>?;
+    setState(() {
+      _id = draft['id'] as String? ?? _id;
+      _title.text = draft['title'] as String? ?? '';
+      _description.text = draft['description'] as String? ?? '';
+      _private.text = draft['privateDetail'] as String? ?? '';
+      _place.text = draft['location'] as String? ?? '';
+      _photos
+        ..clear()
+        ..addAll(photos);
+      _colors
+        ..clear()
+        ..addAll(colors);
+      _found = draft['found'] as bool? ?? _found;
+      _category = draft['category'] as String?;
+      _destination = (draft['destination'] as Map?)?.cast<String, dynamic>();
+      _communityId = draft['communityId'] as String?;
+      _eventId = draft['eventId'] as String?;
+      _step = (draft['step'] as int? ?? 0).clamp(0, 3).toInt();
+      _radius = draft['radius'] as int? ?? _radius;
+      _date = DateTime.tryParse(draft['date'] as String? ?? '') ?? _date;
+      _time = draft['time'] as String?;
+      if (center != null) {
+        _center = LatLng(
+          (center['latitude'] as num).toDouble(),
+          (center['longitude'] as num).toDouble(),
+        );
+      }
+    });
   }
 
   Future<(List<String>, List<Map<String, dynamic>>)> _loadOptions() async {
@@ -211,18 +327,16 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   }
 
   Future<void> _useLocation() async {
-    if (widget.api.preferences.value.locationMode == 'never') {
-      _message(
-        context.tr(
-          'Dozvolite lokaciju u postavkama Lostlyja ili ručno pomjerite pin.',
-          'Enable location in Lostly settings or move the pin manually.',
-        ),
-      );
-      return;
-    }
     setState(() => _locating = true);
     try {
-      final point = await widget.api.locate(requestPermission: true);
+      var point = await widget.api.locate(requestPermission: true);
+      if (point == null && mounted) {
+        point = await LocationPermissionScreen.show(
+          context,
+          api: widget.api,
+          initialCenter: _center,
+        );
+      }
       if (!mounted || _step != 2) return;
       if (point == null) {
         _message(
@@ -233,9 +347,10 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         );
         return;
       }
-      _map.move(point, 16);
+      final selectedPoint = point;
+      _map.move(selectedPoint, 16);
       setState(() {
-        _center = point;
+        _center = selectedPoint;
         if (_place.text.trim().isEmpty) {
           _place.text = context.tr('Moja lokacija', 'My location');
         }
@@ -322,6 +437,8 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   }
 
   Future<void> _publish() async {
+    var retry = false;
+    var exit = false;
     setState(() => _busy = true);
     try {
       final report = await widget.api.publishReport({
@@ -334,8 +451,8 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         'colors': _colors.toList(),
         'groupId': _destination?['groupId'],
         'eventId': _destination?['eventId'],
-        'communityId': widget.initialCommunityId,
-        'communityEventId': widget.initialEventId,
+        'communityId': _communityId,
+        'communityEventId': _eventId,
         'location': _place.text.trim(),
         'latitude': _center.latitude,
         'longitude': _center.longitude,
@@ -344,13 +461,86 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         'occurredTime': _time,
         'photos': _photos.map(base64Encode).toList(),
       });
+      await widget.api.clearSavedReportDraft();
       if (mounted) setState(() => _published = report);
+    } on LostlyNetworkException {
+      await widget.api.saveReportDraft(_currentDraft());
+      if (!mounted) return;
+      final action = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.cloud_off, color: Theme.of(context).colorScheme.error),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  context.tr('Prijava nije objavljena', 'Report not published'),
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            context.tr(
+              'Veza se prekinula dok smo slali fotografiju. Ništa nije izgubljeno: prijava je sačuvana kao nacrt na ovom telefonu.',
+              'The connection was lost while uploading the photo. Nothing was lost: your report was saved as a draft on this phone.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'exit'),
+              child: Text(
+                context.tr('Sačuvaj nacrt i izađi', 'Save draft and exit'),
+              ),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: LostlyColors.signal,
+                foregroundColor: LostlyColors.graphite,
+              ),
+              onPressed: () => Navigator.pop(context, 'retry'),
+              child: Text(context.tr('Pokušaj ponovo', 'Try again')),
+            ),
+          ],
+        ),
+      );
+      retry = action == 'retry';
+      exit = action == 'exit';
     } on LostlyApiException catch (error) {
       if (mounted) _message(error.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    if (!mounted) return;
+    if (retry) {
+      await _publish();
+    } else if (exit) {
+      Navigator.of(context).pop();
+    }
   }
+
+  Map<String, Object?> _currentDraft() => {
+    'id': _id,
+    'title': _title.text,
+    'description': _description.text,
+    'privateDetail': _private.text,
+    'location': _place.text,
+    'photos': _photos.map(base64Encode).toList(),
+    'colors': _colors.toList(),
+    'found': _found,
+    'category': _category,
+    'destination': _destination,
+    'communityId': _communityId,
+    'eventId': _eventId,
+    'latitude': _center.latitude,
+    'longitude': _center.longitude,
+    'center': {'latitude': _center.latitude, 'longitude': _center.longitude},
+    'radius': _radius,
+    'date': _date.toIso8601String(),
+    'time': _time,
+    'step': _step,
+  };
 
   String get _dateLabel {
     final now = DateTime.now();

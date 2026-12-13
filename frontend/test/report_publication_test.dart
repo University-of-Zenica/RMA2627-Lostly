@@ -12,6 +12,8 @@ import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 import 'package:lostly/theme/theme.dart';
 
+import 'support/memory_local_state_storage.dart';
+
 void main() {
   testWidgets('report wizard validates, edits review, and publishes once', (
     tester,
@@ -26,10 +28,10 @@ void main() {
     var summaries = 0;
     var locationRequests = 0;
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       deviceLocation: ({required allowed, requestPermission = false}) async {
         expect(allowed, isTrue);
-        expect(requestPermission, isTrue);
-        locationRequests++;
+        if (requestPermission) locationRequests++;
         return const LatLng(43.85, 18.42);
       },
       client: MockClient((request) async {

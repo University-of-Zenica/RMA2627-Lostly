@@ -11,6 +11,8 @@ import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 import 'package:lostly/theme/theme.dart';
 
+import 'support/memory_local_state_storage.dart';
+
 Map<String, dynamic> _report({
   required String id,
   required String type,
@@ -70,6 +72,7 @@ void main() {
     var matchRequests = 0;
     final conversations = <Object?>[];
     final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
       client: MockClient((request) async {
         if (request.url.path == '/api/matches' && ++matchRequests == 1) {
           return http.Response('{"error":"Unavailable"}', 503);

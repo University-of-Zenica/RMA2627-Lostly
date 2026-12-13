@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:latlong2/latlong.dart';
@@ -25,6 +26,10 @@ class LostlyApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class LostlyNetworkException extends LostlyApiException {
+  const LostlyNetworkException(super.message);
 }
 
 class MatchSummary {
@@ -294,6 +299,12 @@ abstract interface class AuthStorage {
   Future<void> clear();
 }
 
+abstract interface class LocalStateStorage {
+  Future<String?> read(String key);
+  Future<void> write(String key, String value);
+  Future<void> delete(String key);
+}
+
 class _SecureAuthStorage implements AuthStorage {
   static const _key = 'lostly_session';
 
@@ -309,28 +320,55 @@ class _SecureAuthStorage implements AuthStorage {
   Future<void> clear() => _storage.delete(key: _key);
 }
 
+class _SecureLocalStateStorage implements LocalStateStorage {
+  final _storage = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read(String key) => _storage.read(key: key);
+
+  @override
+  Future<void> write(String key, String value) =>
+      _storage.write(key: key, value: value);
+
+  @override
+  Future<void> delete(String key) => _storage.delete(key: key);
+}
+
 class LostlyApiService {
+  static const _reportDraftKey = 'lostly_report_draft';
+
   static final shared = LostlyApiService();
 
   LostlyApiService({
     http.Client? client,
     AuthStorage? authStorage,
+    LocalStateStorage? localStateStorage,
     this.deviceLocation = foregroundLocation,
   }) : _client = client ?? http.Client(),
        _baseUri = Uri.parse(AppConfig.apiBaseUrl),
-       _authStorage = authStorage ?? _SecureAuthStorage();
+       _authStorage = authStorage ?? _SecureAuthStorage(),
+       _localStateStorage = localStateStorage ?? _SecureLocalStateStorage();
 
   final http.Client _client;
   final Uri _baseUri;
   final AuthStorage _authStorage;
+  final LocalStateStorage _localStateStorage;
   final DeviceLocationReader deviceLocation;
   final reportPublicationCount = ValueNotifier<int>(0);
+  final offlineStatus = ValueNotifier(false);
+  final cachedReportsSyncedAt = ValueNotifier<DateTime?>(null);
   String? _accessToken;
   (LatLng, DateTime)? _recentLocation;
+  (LatLng, DateTime)? _manualLocation;
   final preferences = ValueNotifier(const LostlySettings());
   final signedIn = ValueNotifier(false);
 
   LatLng? get searchLocation {
+    final manual = _manualLocation;
+    if (manual != null &&
+        DateTime.now().difference(manual.$2) < const Duration(minutes: 30)) {
+      return manual.$1;
+    }
     final recent = _recentLocation;
     return preferences.value.locationMode == 'while_using' &&
             recent != null &&
@@ -341,16 +379,21 @@ class LostlyApiService {
 
   Future<LatLng?> locate({bool requestPermission = false}) async {
     final token = _accessToken;
+    final allowed =
+        preferences.value.locationMode == 'while_using' || requestPermission;
     final point = await deviceLocation(
-      allowed: preferences.value.locationMode == 'while_using',
+      allowed: allowed,
       requestPermission: requestPermission,
     );
-    if (token != _accessToken ||
-        preferences.value.locationMode != 'while_using') {
+    if (token != _accessToken || !allowed) {
       return null;
     }
     if (point != null) _recentLocation = (point, DateTime.now());
     return point;
+  }
+
+  void setManualLocation(LatLng point) {
+    _manualLocation = (point, DateTime.now());
   }
 
   Future<LostlyUser> register({
@@ -652,11 +695,67 @@ class LostlyApiService {
               'longitude': '${center?.longitude ?? AppConfig.searchLongitude}',
             },
     });
-    final json = await _requestUri('GET', uri);
-    return (json['reports'] as List<dynamic>)
+    try {
+      final json = await _requestUri('GET', uri);
+      final reports = (json['reports'] as List<dynamic>)
+          .map((report) => ItemReport.fromJson(report as Map<String, dynamic>))
+          .toList();
+      await _saveCachedReports(uri, reports);
+      offlineStatus.value = false;
+      cachedReportsSyncedAt.value = null;
+      return reports;
+    } on LostlyNetworkException {
+      offlineStatus.value = true;
+      final cached = await _readCachedReports(uri);
+      if (cached == null) rethrow;
+      cachedReportsSyncedAt.value = cached.$1;
+      return cached.$2;
+    }
+  }
+
+  Future<void> _saveCachedReports(Uri uri, List<ItemReport> reports) async {
+    final syncedAt = DateTime.now();
+    await _localStateStorage.write(
+      _reportsCacheKey(uri),
+      jsonEncode({
+        'syncedAt': syncedAt.toIso8601String(),
+        'reports': reports.map((report) => report.toJson()).toList(),
+      }),
+    );
+  }
+
+  Future<(DateTime, List<ItemReport>)?> _readCachedReports(Uri uri) async {
+    final saved = await _localStateStorage.read(_reportsCacheKey(uri));
+    if (saved == null) return null;
+    final json = jsonDecode(saved);
+    if (json is! Map<String, dynamic> || json['reports'] is! List) {
+      throw const FormatException('Invalid cached reports.');
+    }
+    final syncedAt = DateTime.parse(json['syncedAt'] as String);
+    final reports = (json['reports'] as List<dynamic>)
         .map((report) => ItemReport.fromJson(report as Map<String, dynamic>))
         .toList();
+    return (syncedAt, reports);
   }
+
+  String _reportsCacheKey(Uri uri) =>
+      'lostly_reports_${Uri.encodeComponent(uri.query)}';
+
+  Future<Map<String, dynamic>?> getSavedReportDraft() async {
+    final saved = await _localStateStorage.read(_reportDraftKey);
+    if (saved == null) return null;
+    final json = jsonDecode(saved);
+    if (json is! Map<String, dynamic>) {
+      throw const FormatException('Invalid saved report draft.');
+    }
+    return json;
+  }
+
+  Future<void> saveReportDraft(Map<String, Object?> draft) =>
+      _localStateStorage.write(_reportDraftKey, jsonEncode(draft));
+
+  Future<void> clearSavedReportDraft() =>
+      _localStateStorage.delete(_reportDraftKey);
 
   Future<MatchSummary> getMatchSummary() async {
     final json = await _request('GET', '/matches/summary');
@@ -864,12 +963,16 @@ class LostlyApiService {
       }
       return decoded;
     } on http.ClientException {
-      throw const LostlyApiException(
+      throw const LostlyNetworkException(
         'Nije moguće povezati se sa serverom. Provjerite je li backend pokrenut.',
       );
+    } on IOException {
+      throw const LostlyNetworkException(
+        'Nije moguće povezati se sa serverom. Provjerite internet vezu.',
+      );
     } on TimeoutException {
-      throw const LostlyApiException(
-        'Server trenutno ne odgovara. Pokušajte ponovo.',
+      throw const LostlyNetworkException(
+        'Veza je istekla. Provjerite internet vezu i pokušajte ponovo.',
       );
     } on FormatException {
       throw const LostlyApiException('Server je vratio neispravan odgovor.');
@@ -894,6 +997,7 @@ class LostlyApiService {
   Future<void> _clearSession() async {
     _accessToken = null;
     _recentLocation = null;
+    _manualLocation = null;
     signedIn.value = false;
     preferences.value = const LostlySettings();
     await _authStorage.clear();

@@ -7,6 +7,9 @@ import 'package:http/testing.dart';
 import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/screens/notifications_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
+
+import 'support/memory_local_state_storage.dart';
+
 import 'package:lostly/theme/theme.dart';
 
 import 'helpers/memory_auth_storage.dart';
@@ -20,6 +23,7 @@ void main() {
         final seen = <String>[];
         final stamp = DateTime.now().toUtc().toIso8601String();
         final api = LostlyApiService(
+          localStateStorage: MemoryLocalStateStorage(),
           client: MockClient((request) async {
             seen.add('${request.method} ${request.url.path}');
             final data = switch (request.url.path) {
@@ -96,6 +100,7 @@ void main() {
       final readIds = <String>{};
       final api = LostlyApiService(
         authStorage: storage,
+        localStateStorage: MemoryLocalStateStorage(),
         client: MockClient((request) async {
           final data = switch (request.url.path) {
             '/api/users/me/notifications' when request.method == 'PATCH' => () {
