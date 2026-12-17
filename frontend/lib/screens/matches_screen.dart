@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/language.dart';
+import '../components/report_photo.dart';
 import '../components/profile_surface.dart';
 import '../models/item_report.dart';
 import '../services/lostly_api_service.dart';
@@ -330,6 +331,7 @@ class _MatchCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final percent = match.similarityPercent ?? 0;
     final sameCommunity = _reason('community')?.matched == true;
+    final sameEvent = _reason('event')?.matched == true;
     final distance = _reason('location')?.distanceMeters;
     final place =
         match.foundItem.communityName ??
@@ -368,7 +370,12 @@ class _MatchCard extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      sameCommunity
+                      sameEvent
+                          ? context.tr(
+                              'Prioritet: isti događaj',
+                              'Priority: same event',
+                            )
+                          : sameCommunity
                           ? context.tr(
                               'Prioritet: ista zajednica',
                               'Priority: same community',
@@ -511,6 +518,14 @@ class _MatchCard extends StatelessWidget {
                   color: const Color(0xFFDCE7FC),
                   foreground: const Color(0xFF2457C5),
                 ),
+              if (sameEvent)
+                _ReasonTag(
+                  label: match.foundItem.eventTitle ?? 'Isti događaj',
+                  english: match.foundItem.eventTitle ?? 'Same event',
+                  icon: Icons.event_available_outlined,
+                  color: LostlyColors.signalSoft,
+                  foreground: LostlyColors.graphite,
+                ),
             ],
           ),
         ],
@@ -636,12 +651,18 @@ class _ItemGlyph extends StatelessWidget {
           : const Color(0xFF2A2D30),
       borderRadius: BorderRadius.circular(9),
     ),
-    child: Icon(
-      _iconForCategory(report.category),
-      color: report.colors.contains('brown')
-          ? const Color(0xFF80664A)
-          : Colors.white,
-      size: 24,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(9),
+      child: ReportPhoto(
+        url: report.photoUrl,
+        placeholder: Icon(
+          _iconForCategory(report.category),
+          color: report.colors.contains('brown')
+              ? const Color(0xFF80664A)
+              : Colors.white,
+          size: 24,
+        ),
+      ),
     ),
   );
 
@@ -1211,13 +1232,15 @@ class _ReasonPanel extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       child: Column(
         children: [
-          for (final (index, label) in const [
+          for (final (index, label) in [
             ('category', 'Kategorija', 'Category'),
             ('color', 'Boja', 'Color'),
             ('date', 'Datum', 'Date'),
             ('location', 'Lokacija', 'Location'),
             ('description', 'Opis', 'Description'),
             ('community', 'Zajednica', 'Community'),
+            if (match.reasons.any((reason) => reason.criterion == 'event'))
+              ('event', 'Događaj', 'Event'),
           ].indexed) ...[
             if (index > 0) Divider(height: 1, color: context.panelOutline),
             _ReasonRow(
@@ -1270,6 +1293,11 @@ class _ReasonRow extends StatelessWidget {
             ? '${reason!.words.length} ${context.tr('riječi', 'words')}: ${reason.words.take(3).join(', ')}'
             : reason?.detail ?? context.tr('Nema podudaranja', 'No overlap'),
       'community' => _community(match, reason, context),
+      'event' =>
+        reason?.matched == true
+            ? match.foundItem.eventTitle ??
+                  context.tr('Isti događaj', 'Same event')
+            : context.tr('Nema zajedničkog događaja', 'No shared event'),
       _ => reason?.detail ?? '',
     };
     final partial =

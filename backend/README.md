@@ -57,12 +57,13 @@ Communities and events:
   return the invite code and slug.
 
 All community endpoints except invite preview require authentication. Private
-community reports and details are visible only to current members. Publishing a
-report inside an active event zone automatically associates it with that
-community and event. Those associations are returned as `communityId` and
-`eventId` on report payloads. The database stores the community-event relation
-in `community_event_id`, keeping the existing `event_id` relation to legacy
-group events intact.
+community reports and details are visible only to current members.
+`GET /api/reports/publication-options` lists the signed-in user's communities.
+For publication, send `communityId: null` for the public feed, a community ID
+to post as a member, or an additional `communityEventId` to post to an event
+in that community. Requests that omit `communityId` retain automatic association
+with an active event zone. Community event associations are stored separately
+from legacy group events.
 
 The matching schema changes are applied by the ordered SQL migrations in
 `database/migrations/`.

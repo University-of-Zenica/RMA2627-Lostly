@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:lostly_api/backend.dart';
 import 'package:lostly_api/models/report_submission.dart';
+import 'package:lostly_api/repositories/community_repository.dart';
+import 'package:lostly_api/repositories/match_repository.dart';
 import 'package:lostly_api/repositories/report_repository.dart';
 import 'package:lostly_api/services/media_storage.dart';
 import 'package:postgres/postgres.dart';
@@ -25,7 +27,7 @@ void main() {
             );
       addTearDown(database.close);
       await database.execute('SET search_path = pg_temp');
-      const versions = {1, 2, 3, 4, 5, 6, 7, 13, 14, 19, 20, 23, 24, 25, 26};
+      const versions = {1, 2, 3, 4, 5, 6, 7, 9, 13, 14, 19, 20, 23, 24, 25, 26};
       final migrations =
           Directory('../database/migrations')
               .listSync()
@@ -228,9 +230,136 @@ void main() {
         ),
         '0.7700',
       );
+
+      final communities = CommunityRepository(database, _DemoPhotoSigner());
+      final matchRepository = MatchRepository(database);
+      final communityMatchId = orderedMatches.first['id'] as String;
+      expect(await communities.details(community, outsider), isNull);
+      expect(await communities.join(outsider, communityId: community), isNull);
+      expect(await repository.publicationOptions(outsider), isEmpty);
+      final invite = (await communities.regenerateInvite(
+        community,
+        lostOwner,
+      ))!;
+      final code = invite['inviteCode'] as String;
+      expect(await communities.previewInvite(code.toLowerCase()), isNotNull);
+      expect(await communities.join(outsider, inviteCode: code), {
+        'communityId': community,
+      });
+      expect(await repository.publicationOptions(outsider), [
+        {'communityId': community, 'name': 'Private test'},
+      ]);
+      expect(await communities.join(outsider, inviteCode: code), {
+        'communityId': community,
+      });
+      expect(
+        (await communities.details(community, outsider))?['invite'],
+        isNull,
+      );
+      expect(
+        (await communities.myCommunities(outsider)).single['matchCount'],
+        0,
+      );
+
+      expect(
+        (await communities.myCommunities(foundOwner)).single['matchCount'],
+        0,
+      );
+      expect(
+        (await communities.myCommunities(lostOwner)).single['matchCount'],
+        greaterThan(0),
+      );
+
+      final explicitId = await id('SELECT gen_random_uuid()');
+      final explicitReport = ReportSubmission({
+        'id': explicitId,
+        'title': 'Blue umbrella',
+        'type': 'FOUND',
+        'category': 'Wallets',
+        'occurredOn': '2026-12-10',
+        'latitude': 44.123,
+        'longitude': 18.567,
+        'radius': 200,
+        'location': 'Station',
+        'colors': [],
+        'photos': [],
+        'communityId': community,
+        'communityEventId': event,
+      });
+      expect(
+        (await repository.publish(
+          outsider,
+          explicitReport,
+        ))?['communityEventId'],
+        event,
+      );
+      expect(
+        (await communities.eventDetails(event, outsider))?['foundCount'],
+        2,
+      );
+      await database.execute(
+        "INSERT INTO item_photos (report_id, photo_url) VALUES (\$1, 'items/demo/fixture.jpg')",
+        parameters: [explicitId],
+      );
+      final communityItems =
+          (await communities.details(community, outsider))!['items'] as List;
+      expect(
+        communityItems.singleWhere(
+          (item) => item['id'] == explicitId,
+        )['photoUrl'],
+        'https://photos.example.test/items/demo/fixture.jpg',
+      );
+      final publicInEventZone = ReportSubmission({
+        ...explicitReport.data,
+        'id': await id('SELECT gen_random_uuid()'),
+        'latitude': 43.856,
+        'longitude': 18.410,
+        'communityId': null,
+        'communityEventId': null,
+      });
+      final publishedPublic = await repository.publish(
+        outsider,
+        publicInEventZone,
+      );
+      expect(publishedPublic, isNotNull);
+      expect(publishedPublic?['communityId'], isNull);
+      await communities.leave(community, outsider);
+      await communities.leave(community, outsider);
+      expect(await communities.details(community, outsider), isNull);
+      expect(await repository.publicationOptions(outsider), isEmpty);
+      expect(await communities.eventDetails(event, outsider), isNull);
+      expect(
+        await repository.userReports(outsider, reportId: explicitId),
+        isEmpty,
+      );
+      final unauthorized = ReportSubmission({
+        ...explicitReport.data,
+        'id': await id('SELECT gen_random_uuid()'),
+      });
+      expect(await repository.publish(outsider, unauthorized), isNull);
+      expect(
+        await matchRepository.details(communityMatchId, lostOwner),
+        isNotNull,
+      );
+      await communities.leave(community, lostOwner);
+      expect(
+        await matchRepository.details(communityMatchId, lostOwner),
+        isNull,
+      );
+      final successor = (await communities.details(community, foundOwner))!;
+      expect((successor['community'] as Map)['membershipRole'], 'admin');
     },
     skip: Platform.environment['LOSTLY_TEST_DATABASE'] == '1'
         ? false
         : 'Set LOSTLY_TEST_DATABASE=1 to run PostgreSQL tests',
   );
+}
+
+class _DemoPhotoSigner extends MediaStorage {
+  _DemoPhotoSigner() : super('', '', '');
+
+  @override
+  Future<Map<String, String>> signedUrls(Iterable<String> paths) async => {
+    for (final path in paths) path: 'https://photos.example.test/$path',
+  };
 }

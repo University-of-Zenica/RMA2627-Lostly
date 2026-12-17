@@ -2,12 +2,16 @@ import 'dart:convert';
 
 import 'package:postgres/postgres.dart';
 
+import '../services/media_storage.dart';
+
 class MatchRepository {
-  MatchRepository(this._database);
+  MatchRepository(this._database, [MediaStorage? storage])
+    : _storage = storage ?? MediaStorage.fromEnvironment();
 
   final Connection _database;
+  final MediaStorage _storage;
 
-  static const _visibilityFilter = '''
+  static const visibilityFilter = '''
     AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
       SELECT 1 FROM group_members gm
       WHERE gm.group_id = lost.group_id AND gm.user_id = \$1
@@ -42,7 +46,11 @@ class MatchRepository {
       found.occurred_on::text, found.occurred_time,
       found.location_lat::float8, found.location_lng::float8,
       found.community_id::text, found_community.name,
-      found.community_event_id::text, found_event.title, found_user.name
+      found.community_event_id::text, found_event.title, found_user.name,
+      (SELECT p.photo_url FROM item_photos p WHERE p.report_id = lost.report_id
+       ORDER BY p.position, p.created_at, p.photo_id LIMIT 1),
+      (SELECT p.photo_url FROM item_photos p WHERE p.report_id = found.report_id
+       ORDER BY p.position, p.created_at, p.photo_id LIMIT 1)
     FROM matches m
     JOIN item_reports lost ON lost.report_id = m.lost_report_id
     JOIN item_reports found ON found.report_id = m.found_report_id
@@ -162,7 +170,7 @@ class MatchRepository {
             LEFT JOIN groups found_group ON found_group.group_id = found.group_id
             WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
               AND lost.status = 'OPEN' AND found.status = 'OPEN'
-              $_visibilityFilter
+              $visibilityFilter
           )''',
       parameters: [userId, matchId],
     );
@@ -185,7 +193,7 @@ class MatchRepository {
             LEFT JOIN groups found_group ON found_group.group_id = found.group_id
             WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
               AND lost.status = 'OPEN' AND found.status = 'OPEN'
-              $_visibilityFilter
+              $visibilityFilter
           )
         RETURNING m.match_id''',
       parameters: [userId, matchId],
@@ -210,7 +218,7 @@ class MatchRepository {
             LEFT JOIN groups found_group ON found_group.group_id = found.group_id
             WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
               AND lost.status = 'OPEN' AND found.status = 'OPEN'
-              $_visibilityFilter
+              $visibilityFilter
           )
         RETURNING m.match_id''',
       parameters: [userId, matchId],
@@ -229,16 +237,23 @@ class MatchRepository {
           AND found.status = 'OPEN' AND lower(m.status) <> 'dismissed'
           AND (\$2::uuid IS NULL OR lost.report_id = \$2)
           AND (\$3::uuid IS NULL OR m.match_id = \$3)
-          $_visibilityFilter
+          $visibilityFilter
         ORDER BY
           (lost.community_event_id IS NOT NULL
-            AND lost.community_event_id = found.community_event_id) DESC,
+            AND lost.community_event_id = found.community_event_id) DESC NULLS LAST,
           (lost.community_id IS NOT NULL
-            AND lost.community_id = found.community_id) DESC,
+            AND lost.community_id = found.community_id) DESC NULLS LAST,
           m.similarity_score DESC, m.created_at DESC''',
       parameters: [userId, lostItemId, matchId],
     );
-    return [for (final row in rows) _matchMap(row)];
+    final matches = [for (final row in rows) _matchMap(row)];
+    await _storage.resolveReportPhotos([
+      for (final match in matches) ...[
+        match['lostItem'] as Map<String, Object?>,
+        match['foundItem'] as Map<String, Object?>,
+      ],
+    ]);
+    return matches;
   }
 
   Map<String, Object?> _matchMap(ResultRow row) {
@@ -252,8 +267,8 @@ class MatchRepository {
       'conversationId': row[4],
       'lostItemId': row[5],
       'foundItemId': row[21],
-      'lostItem': _itemMap(row, 5, 'LOST'),
-      'foundItem': _itemMap(row, 21, 'FOUND'),
+      'lostItem': _itemMap(row, 5, 'LOST', row[37]),
+      'foundItem': _itemMap(row, 21, 'FOUND', row[38]),
       'ownedReportId': row[5],
       'ownedReportTitle': row[6],
       'candidateId': row[21],
@@ -264,7 +279,12 @@ class MatchRepository {
     };
   }
 
-  Map<String, Object?> _itemMap(ResultRow row, int offset, String type) => {
+  Map<String, Object?> _itemMap(
+    ResultRow row,
+    int offset,
+    String type,
+    Object? photoUrl,
+  ) => {
     'id': row[offset],
     'type': type,
     'title': row[offset + 1],
@@ -282,6 +302,7 @@ class MatchRepository {
     'eventId': row[offset + 13],
     'eventTitle': row[offset + 14],
     'reporter': row[offset + 15],
+    'photoUrl': photoUrl,
   };
 
   List<Map<String, Object?>> _decodeReasons(Object? value) {

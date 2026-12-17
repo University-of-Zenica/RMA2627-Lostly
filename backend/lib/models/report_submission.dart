@@ -39,6 +39,10 @@ class ReportSubmission {
         (body['groupId'] != null && !isUuid(body['groupId'])) ||
         (body['eventId'] != null &&
             (!isUuid(body['eventId']) || body['groupId'] == null)) ||
+        (body['communityId'] != null && !isUuid(body['communityId'])) ||
+        (body['communityEventId'] != null &&
+            (!isUuid(body['communityEventId']) ||
+                body['communityId'] == null)) ||
         parsedDate == null ||
         parsedDate.toIso8601String().substring(0, 10) != date ||
         parsedDate.year < 1900 ||

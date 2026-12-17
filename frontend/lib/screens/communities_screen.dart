@@ -4,6 +4,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/language.dart';
+import '../components/community_layout.dart';
 import '../components/profile_surface.dart';
 import '../models/community.dart';
 import '../models/lostly_user.dart';
@@ -30,6 +31,9 @@ class CommunitiesScreen extends StatefulWidget {
 class _CommunitiesScreenState extends State<CommunitiesScreen> {
   var _discover = false;
   var _loading = true;
+  var _loadGeneration = 0;
+  int? _myCount;
+  String? _joiningId;
   String? _error;
   List<CommunitySummary> _communities = [];
 
@@ -40,6 +44,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
   }
 
   Future<void> _load() async {
+    final generation = ++_loadGeneration;
     setState(() {
       _loading = true;
       _error = null;
@@ -48,25 +53,29 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
       final communities = _discover
           ? await widget.api.discoverCommunities()
           : await widget.api.getMyCommunities();
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _communities = communities;
+        if (!_discover) _myCount = communities.length;
         _loading = false;
       });
-    } on LostlyApiException catch (error) {
-      if (!mounted) return;
+    } on LostlyApiException {
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
-        _error = error.message;
+        _error = context.tr(
+          'Zajednice se nisu učitale. Pokušajte ponovo.',
+          'Could not load communities. Try again.',
+        );
         _loading = false;
       });
     }
   }
 
-  Future<void> _openCommunity(CommunitySummary community) async {
+  Future<void> _openCommunity(String communityId) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
         builder: (_) => CommunityDetailScreen(
-          communityId: community.id,
+          communityId: communityId,
           api: widget.api,
           user: widget.user,
         ),
@@ -76,13 +85,24 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
   }
 
   Future<void> _joinPublic(CommunitySummary community) async {
+    if (_joiningId != null) return;
+    setState(() => _joiningId = community.id);
     try {
       await widget.api.joinCommunity(communityId: community.id);
       if (!mounted) return;
-      await _load();
-      await _openCommunity(community);
-    } on LostlyApiException catch (error) {
-      if (mounted) _message(error.message);
+      setState(() => _discover = false);
+      await _openCommunity(community.id);
+    } on LostlyApiException {
+      if (mounted) {
+        _message(
+          context.tr(
+            'Pridruživanje nije uspjelo. Pokušajte ponovo.',
+            'Could not join the community. Try again.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _joiningId = null);
     }
   }
 
@@ -93,23 +113,8 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
       ),
     );
     if (!mounted || communityId == null) return;
-    await _load();
-    try {
-      final details = await widget.api.getCommunityDetails(communityId);
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => CommunityDetailScreen(
-            communityId: communityId,
-            api: widget.api,
-            user: widget.user,
-            initialDetails: details,
-          ),
-        ),
-      );
-    } on LostlyApiException catch (error) {
-      if (mounted) _message(error.message);
-    }
+    setState(() => _discover = false);
+    await _openCommunity(communityId);
   }
 
   Future<void> _create() async {
@@ -119,6 +124,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
       ),
     );
     if (!mounted || result == null) return;
+    setState(() => _discover = false);
     await _load();
     if (!mounted) return;
     await Navigator.of(context).push<void>(
@@ -169,163 +175,153 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: context.pageCanvas,
-    appBar: AppBar(
-      automaticallyImplyLeading: false,
-      titleSpacing: 20,
-      title: Text(
-        context.tr('Zajednice', 'Communities'),
-        style: Theme.of(context).textTheme.displaySmall,
-      ),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: IconButton.filledTonal(
-            tooltip: context.tr(
-              'Unesi kod ili skeniraj QR',
-              'Enter code or scan QR',
-            ),
-            onPressed: _openJoin,
-            icon: const Icon(Icons.qr_code_2_rounded),
-          ),
-        ),
-      ],
-    ),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 2, 20, 14),
-          child: _CommunityTabs(
-            discover: _discover,
-            onChanged: (value) {
-              if (_discover == value) return;
-              setState(() {
-                _discover = value;
-                _loading = true;
-              });
-              _load();
-            },
-          ),
-        ),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      OutlinedButton(
-                        onPressed: _load,
-                        child: Text(context.tr('Pokušaj ponovo', 'Try again')),
-                      ),
-                    ],
+    body: SafeArea(
+      bottom: false,
+      child: CommunityContent(
+        maxWidth: 720,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.tr('Zajednice', 'Communities'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.displaySmall
+                          ?.copyWith(fontSize: 32, height: 1.1),
+                    ),
                   ),
-                )
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: _communities.isEmpty
-                      ? ListView(
-                          children: [
-                            const SizedBox(height: 110),
-                            Icon(
-                              _discover
-                                  ? Icons.explore_outlined
-                                  : Icons.groups_outlined,
-                              size: 54,
-                              color: context.panelMuted,
+                  const SizedBox(width: 12),
+                  IconButton.filledTonal(
+                    tooltip: context.tr(
+                      'Unesi kod ili skeniraj QR',
+                      'Enter code or scan QR',
+                    ),
+                    onPressed: _openJoin,
+                    icon: const Icon(Icons.qr_code_2_rounded),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: CommunityTabs(
+                labels: [
+                  _myCount == null
+                      ? context.tr('Moje', 'Mine')
+                      : context.tr('Moje $_myCount', 'Mine $_myCount'),
+                  context.tr('Otkrij', 'Discover'),
+                ],
+                selected: _discover ? 1 : 0,
+                onChanged: (index) {
+                  final value = index == 1;
+                  if (_discover == value) return;
+                  setState(() {
+                    _discover = value;
+                    _loading = true;
+                  });
+                  _load();
+                },
+              ),
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          OutlinedButton(
+                            onPressed: _load,
+                            child: Text(
+                              context.tr('Pokušaj ponovo', 'Try again'),
                             ),
-                            const SizedBox(height: 12),
-                            Center(
-                              child: Text(
-                                _discover
-                                    ? context.tr(
-                                        'Nema novih javnih zajednica.',
-                                        'No new public communities.',
-                                      )
-                                    : context.tr(
-                                        'Još niste član nijedne zajednice.',
-                                        'You have not joined a community yet.',
-                                      ),
-                                textAlign: TextAlign.center,
+                          ),
+                        ],
+                      ),
+                    )
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: _communities.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                48,
+                                16,
+                                24,
                               ),
+                              children: [
+                                Icon(
+                                  _discover
+                                      ? Icons.explore_outlined
+                                      : Icons.groups_outlined,
+                                  size: 54,
+                                  color: context.panelMuted,
+                                ),
+                                const SizedBox(height: 12),
+                                Center(
+                                  child: Text(
+                                    _discover
+                                        ? context.tr(
+                                            'Nema novih javnih zajednica.',
+                                            'No new public communities.',
+                                          )
+                                        : context.tr(
+                                            'Još niste član nijedne zajednice.',
+                                            'You have not joined a community yet.',
+                                          ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              itemCount: _communities.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (context, index) {
+                                final community = _communities[index];
+                                return CommunityPassCard(
+                                  community: community,
+                                  discover: _discover,
+                                  onTap: () => _openCommunity(community.id),
+                                  onJoin: _discover && _joiningId == null
+                                      ? () => _joinPublic(community)
+                                      : null,
+                                );
+                              },
                             ),
-                          ],
-                        )
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(18, 0, 18, 100),
-                          itemCount: _communities.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 12),
-                          itemBuilder: (context, index) {
-                            final community = _communities[index];
-                            return CommunityPassCard(
-                              community: community,
-                              discover: _discover,
-                              onTap: () => _openCommunity(community),
-                              onJoin: _discover
-                                  ? () => _joinPublic(community)
-                                  : null,
-                            );
-                          },
-                        ),
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton.icon(
+                  onPressed: _create,
+                  style: profileButtonStyle(background: LostlyColors.signal),
+                  icon: const Icon(Icons.add),
+                  label: Text(context.tr('Nova zajednica', 'New community')),
                 ),
+              ),
+            ),
+          ],
         ),
-      ],
-    ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _create,
-      backgroundColor: LostlyColors.signal,
-      foregroundColor: LostlyColors.graphite,
-      icon: const Icon(Icons.add),
-      label: Text(context.tr('Nova zajednica', 'New community')),
+      ),
     ),
     bottomNavigationBar: LostlyNavigation(
       apiService: widget.api,
       selectedIndex: 2,
       onDestinationSelected: _navigate,
-    ),
-  );
-}
-
-class _CommunityTabs extends StatelessWidget {
-  const _CommunityTabs({required this.discover, required this.onChanged});
-
-  final bool discover;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    height: 46,
-    padding: const EdgeInsets.all(4),
-    decoration: BoxDecoration(
-      color: context.isDark
-          ? Theme.of(context).colorScheme.surfaceContainerHigh
-          : const Color(0xFFE2E5E7),
-      borderRadius: BorderRadius.circular(14),
-    ),
-    child: Row(
-      children: [
-        _tab(context, context.tr('Moje', 'Mine'), false),
-        _tab(context, context.tr('Otkrij', 'Discover'), true),
-      ],
-    ),
-  );
-
-  Widget _tab(BuildContext context, String label, bool value) => Expanded(
-    child: GestureDetector(
-      onTap: () => onChanged(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: discover == value ? context.panelColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(11),
-          boxShadow: discover == value ? profileShadow : null,
-        ),
-        child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-      ),
     ),
   );
 }
@@ -356,7 +352,7 @@ class CommunityPassCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _CommunityIcon(category: community.category, size: 54),
+                CommunityCategoryIcon(category: community.category, size: 54),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -367,8 +363,11 @@ class CommunityPassCard extends StatelessWidget {
                         runSpacing: 4,
                         children: [
                           _CommunityTag(
-                            icon: _categoryIcon(community.category),
-                            label: _categoryName(context, community.category),
+                            icon: communityCategoryIcon(community.category),
+                            label: communityCategoryName(
+                              context,
+                              community.category,
+                            ),
                             color: const Color(0xFFDCE7FF),
                             ink: LostlyColors.info,
                           ),
@@ -391,7 +390,7 @@ class CommunityPassCard extends StatelessWidget {
                       const SizedBox(height: 5),
                       Text(
                         community.name,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 16,
@@ -412,32 +411,23 @@ class CommunityPassCard extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                const Icon(Icons.circle, size: 14, color: Color(0xFFECEFF0)),
-                Expanded(
-                  child: CustomPaint(
-                    painter: _DashedDivider(context.panelOutline),
-                  ),
-                ),
-                const Icon(Icons.circle, size: 14, color: Color(0xFFECEFF0)),
-              ],
-            ),
+          Divider(
+            height: 1,
+            indent: 14,
+            endIndent: 14,
+            color: context.panelOutline,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 14, 12),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 82,
-                  height: 20,
-                  child: CustomPaint(painter: _BarcodePainter(community.code)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
+            child: SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  Text(
                     community.code,
                     style: TextStyle(
                       color: context.panelMuted,
@@ -446,27 +436,26 @@ class CommunityPassCard extends StatelessWidget {
                       letterSpacing: 1,
                     ),
                   ),
-                ),
-                if (discover)
-                  TextButton(
-                    onPressed: onJoin,
-                    child: Text(context.tr('Pridruži se', 'Join')),
-                  )
-                else ...[
-                  if (community.matchCount > 0)
-                    _CommunityTag(
-                      icon: Icons.join_inner,
-                      label: '${community.matchCount}',
-                      color: LostlyColors.signalSoft,
-                      ink: LostlyColors.graphite,
+                  if (discover)
+                    TextButton(
+                      onPressed: onJoin,
+                      child: Text(context.tr('Pridruži se', 'Join')),
+                    )
+                  else ...[
+                    if (community.matchCount > 0)
+                      _CommunityTag(
+                        icon: Icons.join_inner,
+                        label: '${community.matchCount}',
+                        color: LostlyColors.signalSoft,
+                        ink: LostlyColors.graphite,
+                      ),
+                    Text(
+                      '${community.activeItemCount} ${context.tr('aktivnih', 'active')}',
+                      style: TextStyle(color: context.panelMuted, fontSize: 12),
                     ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${community.activeItemCount} ${context.tr('aktivnih', 'active')}',
-                    style: TextStyle(color: context.panelMuted, fontSize: 12),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],
@@ -500,108 +489,19 @@ class _CommunityTag extends StatelessWidget {
       children: [
         Icon(icon, size: 13, color: ink),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            color: ink,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: ink,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ],
     ),
   );
-}
-
-class _CommunityIcon extends StatelessWidget {
-  const _CommunityIcon({required this.category, this.size = 52});
-
-  final String category;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: switch (category) {
-        'school' || 'university' => const Color(0xFFD3DEE5),
-        'concert' => const Color(0xFFE0D9EA),
-        'travel' => const Color(0xFFDCE5D3),
-        _ => const Color(0xFFE7E0D5),
-      },
-      borderRadius: BorderRadius.circular(11),
-    ),
-    child: Icon(
-      _categoryIcon(category),
-      color: const Color(0xFF536673),
-      size: size * .5,
-    ),
-  );
-}
-
-IconData _categoryIcon(String category) => switch (category) {
-  'school' => Icons.school_outlined,
-  'university' => Icons.account_balance_outlined,
-  'concert' => Icons.music_note,
-  'travel' => Icons.hiking,
-  _ => Icons.category_outlined,
-};
-
-String _categoryName(BuildContext context, String category) =>
-    switch (category) {
-      'school' => context.tr('Škola', 'School'),
-      'university' => context.tr('Fakultet', 'University'),
-      'concert' => context.tr('Koncert', 'Concert'),
-      'travel' => context.tr('Putovanje', 'Travel'),
-      _ => context.tr('Ostalo', 'Other'),
-    };
-
-class _DashedDivider extends CustomPainter {
-  _DashedDivider(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1;
-    for (var x = 0.0; x < size.width; x += 6) {
-      canvas.drawLine(Offset(x, 0), Offset(x + 3, 0), paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedDivider oldDelegate) => oldDelegate.color != color;
-}
-
-class _BarcodePainter extends CustomPainter {
-  _BarcodePainter(this.value);
-
-  final String value;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = const Color(0xFF17191B);
-    var x = 0.0;
-    for (final unit in value.codeUnits) {
-      for (var bit = 0; bit < 8; bit++) {
-        if (((unit >> bit) & 1) == 1) {
-          final width = bit.isEven ? 1.4 : 2.2;
-          canvas.drawRect(Rect.fromLTWH(x, 0, width, size.height), paint);
-          x += width + 1;
-        } else {
-          x += 1.4;
-        }
-        if (x >= size.width) return;
-      }
-      x += 1;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BarcodePainter oldDelegate) => oldDelegate.value != value;
 }
 
 Future<void> showCommunityInviteSheet(
@@ -613,6 +513,8 @@ Future<void> showCommunityInviteSheet(
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
+  constraints: const BoxConstraints(maxWidth: 560),
+  showDragHandle: true,
   backgroundColor: context.panelColor,
   builder: (_) => _CommunityInviteSheet(
     api: api,
@@ -653,12 +555,16 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
   }
 
   Future<void> _share({String? subject}) async {
+    final renderBox = context.findRenderObject() as RenderBox?;
     await SharePlus.instance.share(
       ShareParams(
         title: widget.community.name,
         subject: subject,
+        sharePositionOrigin: renderBox == null || !renderBox.hasSize
+            ? null
+            : renderBox.localToGlobal(Offset.zero) & renderBox.size,
         text:
-            '${widget.community.name}\n${_invite.url}\nKod: ${_invite.inviteCode}',
+            '${widget.community.name}\n${_invite.url}\n${context.tr('Kod', 'Code')}: ${_invite.inviteCode}',
       ),
     );
   }
@@ -670,10 +576,18 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
         widget.community.id,
       );
       if (mounted) setState(() => _invite = invite);
-    } on LostlyApiException catch (error) {
+    } on LostlyApiException {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              context.tr(
+                'Novi kod nije kreiran. Pokušajte ponovo.',
+                'Could not generate a new code. Try again.',
+              ),
+            ),
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -685,7 +599,7 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
     final date = MaterialLocalizations.of(context)
         .formatShortDate(_invite.expiresAt.toLocal());
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 18),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -729,6 +643,8 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 4,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.center,
                     children: [
                       for (final char in _invite.inviteCode.characters)
                         Container(
@@ -817,6 +733,14 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Text(
+              context.tr(
+                'Svako ko ima kod može se pridružiti. Pozivajte samo ljude kojima vjerujete.',
+                'Anyone with the code can join. Share it with people you trust.',
+              ),
+              style: TextStyle(color: context.panelMuted),
+            ),
             if (widget.isAdmin) ...[
               const SizedBox(height: 8),
               TextButton.icon(
@@ -874,7 +798,11 @@ class _InviteAction extends StatelessWidget {
               child: Icon(icon, size: 20),
             ),
             const SizedBox(height: 4),
-            Text(label, style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
           ],
         ),
       ),

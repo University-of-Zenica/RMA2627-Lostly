@@ -115,8 +115,9 @@ double reportMatchScore(ReportMatchEvidence left, ReportMatchEvidence right) {
 
 ReportMatchEvaluation evaluateReportMatch(
   ReportMatchEvidence left,
-  ReportMatchEvidence right,
-) {
+  ReportMatchEvidence right, {
+  bool sharedCommunity = false,
+}) {
   final text = _textSimilarity(left, right);
   final photos = _photoSimilarity(left.photos, right.photos);
   final category = left.category == null || right.category == null
@@ -162,12 +163,10 @@ ReportMatchEvaluation evaluateReportMatch(
   final distance = hasCoordinates ? _distanceMeters(left, right) : null;
   final coordinatesFarApart = location == 0 && hasCoordinates;
   final matched = (text >= .25 || (photos ?? 0) >= .90) && !coordinatesFarApart;
+  final communityBonus = sameCommunity ? .05 : (sharedCommunity ? .025 : 0);
   final resultScore = !matched
       ? 0.0
-      : (baseScore + (sameCommunity ? .05 : 0) + (sameEvent ? .10 : 0)).clamp(
-          0.0,
-          1.0,
-        );
+      : (baseScore + communityBonus + (sameEvent ? .10 : 0)).clamp(0.0, 1.0);
   final dateDifference = _dateDifferenceHours(left, right);
   return ReportMatchEvaluation(
     score: resultScore,
@@ -224,8 +223,10 @@ ReportMatchEvaluation evaluateReportMatch(
       },
       {
         'criterion': 'community',
-        'matched': sameCommunity,
-        'detail': sameCommunity ? 'Ista zajednica' : 'Nije ista zajednica',
+        'matched': sameCommunity || sharedCommunity,
+        'detail': sameCommunity || sharedCommunity
+            ? 'Zajednička zajednica'
+            : 'Nije ista zajednica',
       },
       {
         'criterion': 'event',

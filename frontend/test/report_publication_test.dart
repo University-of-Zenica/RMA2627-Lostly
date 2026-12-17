@@ -42,7 +42,12 @@ void main() {
           '/api/categories' => {
             'categories': ['Ključevi'],
           },
-          '/api/reports/publication-options' => {'destinations': []},
+          '/api/reports/publication-options' => {
+            'destinations': [
+              {'groupId': 'legacy', 'group': 'Placeholder group'},
+              {'communityId': 'joined', 'name': 'Joined community'},
+            ],
+          },
           '/api/reports/source' => {
             'photos': [],
             'colors': [],
@@ -134,6 +139,16 @@ void main() {
     await tester.tap(find.text('Keys').hitTestable().last);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    final destination = find.byType(DropdownButton<String>).last;
+    await tester.ensureVisible(destination);
+    await tester.pumpAndSettle();
+    await tester.tap(destination);
+    await tester.pumpAndSettle();
+    expect(find.text('Placeholder group'), findsNothing);
+    expect(find.text('Joined community'), findsOneWidget);
+    await tester.tap(find.text('Public feed').hitTestable().last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Continue'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use my location'));
@@ -162,6 +177,8 @@ void main() {
     expect(find.text('Report published'), findsOneWidget);
     expect(publications.single['type'], 'FOUND');
     expect(publications.single['title'], 'Car keys');
+    expect(publications.single, containsPair('communityId', null));
+    expect(publications.single.containsKey('groupId'), isFalse);
     expect(publications.single['location'], 'Baščaršija');
     expect(publications.single['latitude'], closeTo(43.85, .00001));
     expect(publications.single['longitude'], closeTo(18.42, .00001));

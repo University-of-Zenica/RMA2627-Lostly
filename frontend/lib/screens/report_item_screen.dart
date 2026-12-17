@@ -33,7 +33,9 @@ class ReportItemScreen extends StatefulWidget {
     required this.api,
     this.initialFound = false,
     this.initialCommunityId,
+    this.initialCommunityName,
     this.initialEventId,
+    this.initialEventTitle,
     this.initialLocation,
     this.initialCenter,
     this.initialRadiusMeters,
@@ -42,7 +44,9 @@ class ReportItemScreen extends StatefulWidget {
   final bool initialFound;
   final LostlyApiService api;
   final String? initialCommunityId;
+  final String? initialCommunityName;
   final String? initialEventId;
+  final String? initialEventTitle;
   final String? initialLocation;
   final LatLng? initialCenter;
   final int? initialRadiusMeters;
@@ -61,8 +65,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   final _map = MapController();
   final _photos = <Uint8List>[];
   final _colors = <String>{};
-  late Future<(List<String>, List<Map<String, dynamic>>)> _options =
-      _loadOptions();
+  late Future<(List<String>, Map<String, String>)> _options = _loadOptions();
   var _step = 0;
   late bool _found = widget.initialFound;
   var _returnToReview = false;
@@ -74,10 +77,16 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   var _date = DateUtils.dateOnly(DateTime.now());
   String? _time;
   String? _category;
-  Map<String, dynamic>? _destination;
+  var _chooseDestinationAgain = false;
   String? _communityId;
+  String? _communityName;
   String? _eventId;
+  String? _eventTitle;
   ItemReport? _published;
+
+  String? get _draftScope => widget.initialCommunityId == null
+      ? null
+      : 'community_${widget.initialCommunityId}_${widget.initialEventId ?? ''}';
 
   @override
   void initState() {
@@ -86,12 +95,14 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
       _place.text = widget.initialLocation!;
     }
     _communityId = widget.initialCommunityId;
+    _communityName = widget.initialCommunityName;
     _eventId = widget.initialEventId;
+    _eventTitle = widget.initialEventTitle;
     WidgetsBinding.instance.addPostFrameCallback((_) => _initialize());
   }
 
   Future<void> _initialize() async {
-    final draft = await widget.api.getSavedReportDraft();
+    final draft = await widget.api.getSavedReportDraft(scope: _draftScope);
     if (!mounted) return;
     if (draft != null) {
       final resume = await showDialog<bool>(
@@ -120,12 +131,19 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
       if (!mounted) return;
       if (resume == true) {
         _restoreDraft(draft);
+        return;
       } else {
-        await widget.api.clearSavedReportDraft();
+        await widget.api.clearSavedReportDraft(scope: _draftScope);
       }
     }
 
     if (!mounted) return;
+    if (widget.initialCenter != null) {
+      if (_place.text.trim().isEmpty) {
+        _place.text = context.tr('Zona događaja', 'Event zone');
+      }
+      return;
+    }
     final existingLocation = widget.api.searchLocation;
     if (existingLocation != null) {
       setState(() {
@@ -184,9 +202,13 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         ..addAll(colors);
       _found = draft['found'] as bool? ?? _found;
       _category = draft['category'] as String?;
-      _destination = (draft['destination'] as Map?)?.cast<String, dynamic>();
+      _chooseDestinationAgain =
+          draft['chooseDestinationAgain'] == true ||
+          draft['destination'] != null;
       _communityId = draft['communityId'] as String?;
+      _communityName = draft['communityName'] as String?;
       _eventId = draft['eventId'] as String?;
+      _eventTitle = draft['eventTitle'] as String?;
       _step = (draft['step'] as int? ?? 0).clamp(0, 3).toInt();
       _radius = draft['radius'] as int? ?? _radius;
       _date = DateTime.tryParse(draft['date'] as String? ?? '') ?? _date;
@@ -200,13 +222,17 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
     });
   }
 
-  Future<(List<String>, List<Map<String, dynamic>>)> _loadOptions() async {
+  Future<(List<String>, Map<String, String>)> _loadOptions() async {
     final categories = widget.api.getCategories();
     final destinations = widget.api.getPublicationOptions();
     final results = await Future.wait<Object>([categories, destinations]);
     return (
       results[0] as List<String>,
-      results[1] as List<Map<String, dynamic>>,
+      {
+        for (final destination in results[1] as List<Map<String, dynamic>>)
+          if (destination['communityId'] case final String id)
+            id: destination['name'] as String,
+      },
     );
   }
 
@@ -437,6 +463,16 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   }
 
   Future<void> _publish() async {
+    if (_chooseDestinationAgain) {
+      setState(() {
+        _step = 1;
+        _returnToReview = true;
+      });
+      _message(
+        context.tr('Odaberite gdje ćete objaviti.', 'Choose where to publish.'),
+      );
+      return;
+    }
     var retry = false;
     var exit = false;
     setState(() => _busy = true);
@@ -449,8 +485,6 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         'description': _description.text.trim(),
         'privateDetail': _private.text.trim(),
         'colors': _colors.toList(),
-        'groupId': _destination?['groupId'],
-        'eventId': _destination?['eventId'],
         'communityId': _communityId,
         'communityEventId': _eventId,
         'location': _place.text.trim(),
@@ -461,10 +495,10 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         'occurredTime': _time,
         'photos': _photos.map(base64Encode).toList(),
       });
-      await widget.api.clearSavedReportDraft();
+      await widget.api.clearSavedReportDraft(scope: _draftScope);
       if (mounted) setState(() => _published = report);
     } on LostlyNetworkException {
-      await widget.api.saveReportDraft(_currentDraft());
+      await widget.api.saveReportDraft(_currentDraft(), scope: _draftScope);
       if (!mounted) return;
       final action = await showDialog<String>(
         context: context,
@@ -483,8 +517,8 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
           ),
           content: Text(
             context.tr(
-              'Veza se prekinula dok smo slali fotografiju. Ništa nije izgubljeno: prijava je sačuvana kao nacrt na ovom telefonu.',
-              'The connection was lost while uploading the photo. Nothing was lost: your report was saved as a draft on this phone.',
+              'Prijavu nismo mogli poslati. Sačuvana je kao nacrt na ovom uređaju.',
+              'We could not send your report. It was saved as a draft on this device.',
             ),
           ),
           actions: [
@@ -530,9 +564,11 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
     'colors': _colors.toList(),
     'found': _found,
     'category': _category,
-    'destination': _destination,
+    'chooseDestinationAgain': _chooseDestinationAgain,
     'communityId': _communityId,
+    'communityName': _communityName,
     'eventId': _eventId,
+    'eventTitle': _eventTitle,
     'latitude': _center.latitude,
     'longitude': _center.longitude,
     'center': {'latitude': _center.latitude, 'longitude': _center.longitude},
@@ -1076,34 +1112,54 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
             const SizedBox(height: 16),
             _label(context.tr('Objavi u', 'Publish to')),
             const SizedBox(height: 8),
-            DropdownButtonFormField<Map<String, dynamic>>(
-              initialValue: _destination,
-              isExpanded: true,
-              decoration: _input(
-                icon: const Icon(
-                  Icons.groups_outlined,
-                  color: Color(0xFF2554BA),
+            if (widget.initialCommunityId != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.groups_outlined),
+                title: Text(
+                  _communityName ?? context.tr('Zajednica', 'Community'),
                 ),
-              ),
-              hint: Text(context.tr('Javna objava', 'Public feed')),
-              items: [
-                DropdownMenuItem(
-                  child: Text(context.tr('Javna objava', 'Public feed')),
-                ),
-                for (final destination in destinations)
-                  DropdownMenuItem(
-                    value: destination,
-                    child: Text(
-                      [
-                        destination['group'],
-                        if (destination['event'] != null) destination['event'],
-                      ].join(', '),
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                subtitle: _eventTitle == null ? null : Text(_eventTitle!),
+              )
+            else
+              DropdownButtonFormField<String>(
+                initialValue: _chooseDestinationAgain
+                    ? null
+                    : _communityId == null
+                    ? ''
+                    : destinations.containsKey(_communityId)
+                    ? _communityId
+                    : null,
+                isExpanded: true,
+                decoration: _input(
+                  icon: const Icon(
+                    Icons.groups_outlined,
+                    color: Color(0xFF2554BA),
                   ),
-              ],
-              onChanged: (value) => setState(() => _destination = value),
-            ),
+                ),
+                hint: Text(
+                  context.tr('Odaberite odredište', 'Choose a destination'),
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: '',
+                    child: Text(context.tr('Javna objava', 'Public feed')),
+                  ),
+                  for (final destination in destinations.entries)
+                    DropdownMenuItem(
+                      value: destination.key,
+                      child: Text(
+                        destination.value,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) => setState(() {
+                  _communityId = value == '' ? null : value;
+                  _communityName = destinations[value];
+                  _chooseDestinationAgain = false;
+                }),
+              ),
           ],
         );
       },
@@ -1497,14 +1553,12 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
           const Divider(height: 1, indent: 16),
           _reviewRow(
             Icons.groups_outlined,
-            _destination == null
-                ? context.tr('Javna objava', 'Public feed')
-                : context.tr(
-                    'Objava u zajednici ${_destination!['group']}',
-                    'Post in ${_destination!['group']}',
-                  ),
+            _communityId != null
+                ? _communityName ??
+                      context.tr('Objava u zajednici', 'Community post')
+                : context.tr('Javna objava', 'Public feed'),
             1,
-            subtitle: _destination?['event'] as String?,
+            subtitle: _eventTitle,
           ),
           const Divider(height: 1, indent: 16),
           _reviewRow(

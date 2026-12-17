@@ -7,6 +7,7 @@ class MatchingService {
 
   ReportMatchEvaluation compare(
     ReportMatchEvidence lost,
-    ReportMatchEvidence found,
-  ) => evaluateReportMatch(lost, found);
+    ReportMatchEvidence found, {
+    bool sharedCommunity = false,
+  }) => evaluateReportMatch(lost, found, sharedCommunity: sharedCommunity);
 }

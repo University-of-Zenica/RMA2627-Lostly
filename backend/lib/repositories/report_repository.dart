@@ -14,47 +14,16 @@ class ReportRepository {
   final MediaStorage _storage;
   final _matching = const MatchingService();
 
-  Future<void> _resolvePhotos(List<Map<String, Object?>> reports) async {
-    final paths = reports
-        .map((report) => report['photoUrl'])
-        .whereType<String>()
-        .where((value) => value.startsWith('items/'));
-    Map<String, String> urls;
-    try {
-      urls = await _storage.signedUrls(paths);
-    } on MediaStorageException {
-      urls = {};
-    }
-    for (final report in reports) {
-      final value = report['photoUrl'];
-      if (value is String && value.startsWith('items/')) {
-        report['photoUrl'] = urls[value];
-      }
-    }
-  }
-
   Future<List<Map<String, Object?>>> publicationOptions(String userId) async {
     final rows = await _database.execute(
-      '''SELECT g.group_id, g.name, e.event_id, e.name
-      FROM groups g
-      LEFT JOIN LATERAL (
-        SELECT event_id, name FROM events WHERE group_id = g.group_id
-        UNION ALL SELECT NULL::uuid, NULL::varchar
-      ) e ON TRUE
-      WHERE NOT g.is_private OR EXISTS (
-        SELECT 1 FROM group_members WHERE group_id = g.group_id AND user_id = \$1
-      )
-      ORDER BY g.name, e.name NULLS FIRST''',
+      '''SELECT c.id::text, c.name
+      FROM community_members cm JOIN communities c ON c.id = cm.community_id
+      WHERE cm.user_id = \$1
+      ORDER BY c.name, c.id''',
       parameters: [userId],
     );
     return [
-      for (final row in rows)
-        {
-          'groupId': row[0].toString(),
-          'group': row[1],
-          'eventId': row[2]?.toString(),
-          'event': row[3],
-        },
+      for (final row in rows) {'communityId': row[0], 'name': row[1]},
     ];
   }
 
@@ -81,16 +50,24 @@ class ReportRepository {
           ROUND((d->>'longitude')::numeric, 3), (d->>'radius')::int,
           (d->>'occurredOn')::date, d->>'occurredTime',
           ARRAY(SELECT jsonb_array_elements_text(d->'colors')), g.group_id, e.event_id,
-          zone.community_id, zone.id
+          COALESCE(membership.community_id, zone.community_id),
+          COALESCE(selected_event.id, zone.id)
         FROM input JOIN categories c ON c.name = d->>'category'
         LEFT JOIN groups g ON g.group_id = (d->>'groupId')::uuid
         LEFT JOIN events e ON e.event_id = (d->>'eventId')::uuid AND e.group_id = g.group_id
+        LEFT JOIN community_members membership
+          ON membership.community_id = (d->>'communityId')::uuid
+          AND membership.user_id = \$1
+        LEFT JOIN community_events selected_event
+          ON selected_event.id = (d->>'communityEventId')::uuid
+          AND selected_event.community_id = membership.community_id
         LEFT JOIN LATERAL (
           SELECT ce.id, ce.community_id
           FROM community_events ce
           JOIN community_members cm ON cm.community_id = ce.community_id
             AND cm.user_id = \$1
-          WHERE ce.starts_at <= NOW() AND ce.ends_at >= NOW()
+          WHERE NOT (d ? 'communityId')
+            AND ce.starts_at <= NOW() AND ce.ends_at >= NOW()
             AND ce.latitude IS NOT NULL AND ce.longitude IS NOT NULL
             AND 6371000 * 2 * ASIN(SQRT(
               POWER(SIN(RADIANS(
@@ -106,6 +83,8 @@ class ReportRepository {
           LIMIT 1
         ) zone ON TRUE
         WHERE (d->>'eventId' IS NULL OR e.event_id IS NOT NULL)
+          AND (d->>'communityId' IS NULL OR membership.community_id IS NOT NULL)
+          AND (d->>'communityEventId' IS NULL OR selected_event.id IS NOT NULL)
           AND (d->>'groupId' IS NULL OR (g.group_id IS NOT NULL AND (
             NOT g.is_private OR EXISTS (
               SELECT 1 FROM group_members WHERE group_id = g.group_id AND user_id = \$1
@@ -233,9 +212,16 @@ class ReportRepository {
               AND m.found_report_id = CASE WHEN r.type = 'FOUND' THEN r.report_id ELSE source.report_id END
             LIMIT 1
           ),
-          r.community_event_id IS NOT NULL
-            AND r.community_event_id = source.community_event_id,
-          r.community_id IS NOT NULL AND r.community_id = source.community_id
+          COALESCE(r.community_event_id = source.community_event_id, FALSE),
+          COALESCE(r.community_id = source.community_id, FALSE),
+          EXISTS (
+            SELECT 1 FROM community_members candidate_member
+            JOIN community_members source_member USING (community_id)
+            JOIN communities shared ON shared.id = source_member.community_id
+            WHERE candidate_member.user_id = r.user_id
+              AND source_member.user_id = source.user_id
+              AND shared.visibility = 'public'
+          )
         $_eligibleMatchReports JOIN item_reports source ON source.report_id = \$1
         LEFT JOIN communities source_community ON source_community.id = source.community_id
         WHERE $_matchEligibility
@@ -263,6 +249,7 @@ class ReportRepository {
               evaluation: _matching.compare(
                 evidence,
                 _matchEvidence(candidate),
+                sharedCommunity: candidate[18] as bool,
               ),
               existingStatus: candidate[15] as String?,
               sameEvent: candidate[16] as bool,
@@ -283,22 +270,25 @@ class ReportRepository {
           return scoreOrder == 0 ? left.id.compareTo(right.id) : scoreOrder;
         });
     final selected = [
-      for (final match in ranked.take(20))
-        if (match.evaluation.score >= matchScoreThreshold &&
-            (match.existingStatus == null ||
-                (refreshExisting &&
-                    !{
-                      'claimed',
-                      'dismissed',
-                      'CLAIMED',
-                      'DISMISSED',
-                    }.contains(match.existingStatus))))
-          {
-            'lost': isLost ? reportId : match.id,
-            'found': isLost ? match.id : reportId,
-            'score': match.evaluation.score,
-            'reasons': match.evaluation.reasons,
-          },
+      for (final match
+          in ranked
+              .where(
+                (match) =>
+                    match.evaluation.score >= matchScoreThreshold &&
+                    (match.existingStatus == null ||
+                        (refreshExisting &&
+                            !{
+                              'claimed',
+                              'dismissed',
+                            }.contains(match.existingStatus!.toLowerCase()))),
+              )
+              .take(20))
+        {
+          'lost': isLost ? reportId : match.id,
+          'found': isLost ? match.id : reportId,
+          'score': match.evaluation.score,
+          'reasons': match.evaluation.reasons,
+        },
     ];
     if (!apply || selected.isEmpty) return selected.length;
     final result = await tx.execute(
@@ -424,9 +414,10 @@ class ReportRepository {
         'longitude': row[11],
         'communityId': row[12],
         'eventId': row[13],
+        'communityEventId': row[13],
       };
     }).toList();
-    await _resolvePhotos(reports);
+    await _storage.resolveReportPhotos(reports);
     return reports;
   }
 
@@ -480,9 +471,10 @@ class ReportRepository {
         'occurredTime': row[16],
         'communityId': row[17],
         'eventId': row[18],
+        'communityEventId': row[18],
       };
     }).toList();
-    await _resolvePhotos(reports);
+    await _storage.resolveReportPhotos(reports);
     return reports;
   }
 
@@ -511,8 +503,8 @@ class ReportRepository {
       'AND (candidate_community.visibility IS DISTINCT FROM \'private\' OR EXISTS '
       '(SELECT 1 FROM community_members cm WHERE cm.community_id = candidate.community_id AND cm.user_id = \$2)) '
       'ORDER BY (owned.community_event_id IS NOT NULL AND '
-      'candidate.community_event_id = owned.community_event_id) DESC, '
-      '(owned.community_id IS NOT NULL AND candidate.community_id = owned.community_id) DESC, '
+      'candidate.community_event_id = owned.community_event_id) DESC NULLS LAST, '
+      '(owned.community_id IS NOT NULL AND candidate.community_id = owned.community_id) DESC NULLS LAST, '
       'm.similarity_score DESC NULLS LAST, m.created_at DESC',
       parameters: [reportId, userId],
     );
@@ -741,7 +733,7 @@ class ReportRepository {
     final photos = [
       for (final path in row[4] as List) <String, Object?>{'photoUrl': path},
     ];
-    await _resolvePhotos(photos);
+    await _storage.resolveReportPhotos(photos);
     return {
       'colors': row[0],
       'hasPrivateDetail': row[1],

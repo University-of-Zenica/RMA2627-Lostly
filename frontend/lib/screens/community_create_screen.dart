@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../app/language.dart';
+import '../components/community_layout.dart';
 import '../components/profile_surface.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
@@ -18,16 +19,15 @@ class CommunityCreateScreen extends StatefulWidget {
 
 class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
   final _name = TextEditingController();
-  final _eventTitle = TextEditingController(text: 'Dan fakulteta');
+  final _eventTitle = TextEditingController();
   late LatLng _center =
       widget.api.searchLocation ?? const LatLng(43.8566, 18.3976);
   late DateTime _startsAt = DateTime.now();
   late DateTime _endsAt = DateTime.now().add(const Duration(days: 1));
-  String _locationText = 'Zmaja od Bosne bb';
   var _radius = 400;
   String _category = 'university';
   String _visibility = 'private';
-  var _withEvent = true;
+  var _withEvent = false;
   var _busy = false;
 
   @override
@@ -86,12 +86,12 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
       setState(() {
         _center = selection.$1;
         _radius = selection.$2;
-        _locationText = context.tr('Odabrana lokacija', 'Selected location');
       });
     }
   }
 
   Future<void> _create() async {
+    if (_busy) return;
     final name = _name.text.trim();
     if (name.isEmpty) {
       _message(
@@ -112,7 +112,6 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
         event: _withEvent
             ? {
                 'title': _eventTitle.text.trim(),
-                'locationText': _locationText,
                 'latitude': _center.latitude,
                 'longitude': _center.longitude,
                 'radiusMeters': _radius,
@@ -122,8 +121,15 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
             : null,
       );
       if (mounted) Navigator.pop(context, result);
-    } on LostlyApiException catch (error) {
-      if (mounted) _message(error.message);
+    } on LostlyApiException {
+      if (mounted) {
+        _message(
+          context.tr(
+            'Zajednica nije kreirana. Provjerite unesene podatke i pokušajte ponovo.',
+            'Could not create the community. Check the details and try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -141,233 +147,244 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
     backgroundColor: context.pageCanvas,
     appBar: AppBar(
       backgroundColor: context.pageCanvas,
+      leading: const CloseButton(),
       title: Text(context.tr('Nova zajednica', 'New community')),
     ),
     body: SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(17, 8, 17, 18),
-              children: [
-                _fieldLabel(context.tr('Naziv', 'Name')),
-                TextField(
-                  controller: _name,
-                  maxLength: 120,
-                  decoration: InputDecoration(
-                    counterText: '',
-                    hintText: context.tr('Naziv zajednice', 'Community name'),
-                    filled: true,
-                    fillColor: context.panelColor,
+      child: CommunityContent(
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(17, 8, 17, 18),
+                children: [
+                  _fieldLabel(context.tr('Naziv', 'Name')),
+                  TextField(
+                    controller: _name,
+                    maxLength: 120,
+                    decoration: InputDecoration(
+                      counterText: '',
+                      hintText: context.tr('Naziv zajednice', 'Community name'),
+                      filled: true,
+                      fillColor: context.panelColor,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                _fieldLabel(context.tr('Vrsta zajednice', 'Community type')),
-                Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: [
-                    _categoryChip(
-                      'school',
-                      Icons.school_outlined,
-                      'Škola',
-                      'School',
-                    ),
-                    _categoryChip(
-                      'university',
-                      Icons.account_balance_outlined,
-                      'Fakultet',
-                      'University',
-                    ),
-                    _categoryChip(
-                      'concert',
-                      Icons.music_note,
-                      'Koncert',
-                      'Concert',
-                    ),
-                    _categoryChip(
-                      'travel',
-                      Icons.luggage_outlined,
-                      'Putovanje',
-                      'Travel',
-                    ),
-                    _categoryChip(
-                      'other',
-                      Icons.category_outlined,
-                      'Ostalo',
-                      'Other',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                _fieldLabel(context.tr('Ko može pristupiti', 'Who can join')),
-                Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: context.isDark
-                        ? Theme.of(context).colorScheme.surfaceContainerHigh
-                        : const Color(0xFFE2E5E7),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
+                  const SizedBox(height: 12),
+                  _fieldLabel(context.tr('Vrsta zajednice', 'Community type')),
+                  Wrap(
+                    spacing: 7,
+                    runSpacing: 7,
                     children: [
-                      _visibilityChoice(
-                        'public',
-                        Icons.public,
-                        context.tr('Javna', 'Public'),
+                      _categoryChip(
+                        'school',
+                        Icons.school_outlined,
+                        'Škola',
+                        'School',
                       ),
-                      _visibilityChoice(
-                        'private',
-                        Icons.lock_outline,
-                        context.tr('Privatna', 'Private'),
+                      _categoryChip(
+                        'university',
+                        Icons.account_balance_outlined,
+                        'Fakultet',
+                        'University',
+                      ),
+                      _categoryChip(
+                        'concert',
+                        Icons.music_note,
+                        'Koncert',
+                        'Concert',
+                      ),
+                      _categoryChip(
+                        'travel',
+                        Icons.luggage_outlined,
+                        'Putovanje',
+                        'Travel',
+                      ),
+                      _categoryChip(
+                        'other',
+                        Icons.category_outlined,
+                        'Ostalo',
+                        'Other',
                       ),
                     ],
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 6, bottom: 14),
-                  child: Text(
-                    _visibility == 'private'
-                        ? context.tr(
-                            'Privatnoj zajednici se pristupa samo kodom ili linkom.',
-                            'Private communities require an invite code or link.',
-                          )
-                        : context.tr(
-                            'Javna zajednica može se pronaći i u pretrazi.',
-                            'Public communities can be discovered.',
-                          ),
-                    style: TextStyle(fontSize: 12, color: context.panelMuted),
+                  const SizedBox(height: 16),
+                  _fieldLabel(context.tr('Ko može pristupiti', 'Who can join')),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: context.isDark
+                          ? Theme.of(context).colorScheme.surfaceContainerHigh
+                          : const Color(0xFFE2E5E7),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        _visibilityChoice(
+                          'public',
+                          Icons.public,
+                          context.tr('Javna', 'Public'),
+                        ),
+                        _visibilityChoice(
+                          'private',
+                          Icons.lock_outline,
+                          context.tr('Privatna', 'Private'),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                ProfileSurface(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        value: _withEvent,
-                        onChanged: (value) =>
-                            setState(() => _withEvent = value),
-                        title: Text(
-                          context.tr('Poveži s događajem', 'Link to an event'),
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          context.tr(
-                            'Prijave dobijaju zonu i datum događaja.',
-                            'Reports get the event zone and date.',
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, bottom: 14),
+                    child: Text(
+                      _visibility == 'private'
+                          ? context.tr(
+                              'Privatnoj zajednici se pristupa samo kodom ili linkom.',
+                              'Private communities require an invite code or link.',
+                            )
+                          : context.tr(
+                              'Javna zajednica može se pronaći i u pretrazi.',
+                              'Public communities can be discovered.',
+                            ),
+                      style: TextStyle(fontSize: 12, color: context.panelMuted),
+                    ),
+                  ),
+                  ProfileSurface(
+                    child: Column(
+                      children: [
+                        SwitchListTile(
+                          value: _withEvent,
+                          onChanged: (value) =>
+                              setState(() => _withEvent = value),
+                          title: Text(
+                            context.tr(
+                              'Poveži s događajem',
+                              'Link to an event',
+                            ),
+                            style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.panelMuted,
+                          subtitle: Text(
+                            context.tr(
+                              'Prijave dobijaju zonu i datum događaja.',
+                              'Reports get the event zone and date.',
+                            ),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.panelMuted,
+                            ),
                           ),
+                          secondary: const Icon(Icons.event_outlined),
                         ),
-                        secondary: const Icon(Icons.event_outlined),
-                      ),
-                      if (_withEvent) ...[
-                        Divider(height: 1, color: context.panelOutline),
-                        Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Column(
-                            children: [
-                              TextField(
-                                controller: _eventTitle,
-                                decoration: InputDecoration(
-                                  prefixIcon: const Icon(
-                                    Icons.celebration_outlined,
+                        if (_withEvent) ...[
+                          Divider(height: 1, color: context.panelOutline),
+                          Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              children: [
+                                TextField(
+                                  controller: _eventTitle,
+                                  decoration: InputDecoration(
+                                    prefixIcon: const Icon(
+                                      Icons.celebration_outlined,
+                                    ),
+                                    hintText: context.tr(
+                                      'Naziv događaja',
+                                      'Event name',
+                                    ),
+                                    filled: true,
+                                    fillColor: context.panelColor,
                                   ),
-                                  hintText: context.tr(
-                                    'Naziv događaja',
-                                    'Event name',
-                                  ),
-                                  filled: true,
-                                  fillColor: context.panelColor,
                                 ),
-                              ),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _dateButton(
-                                      context.tr('Početak', 'Starts'),
-                                      _date(_startsAt),
-                                      () => _pickDate(start: true),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: _dateButton(
-                                      context.tr('Kraj', 'Ends'),
-                                      _date(_endsAt),
-                                      () => _pickDate(start: false),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              InkWell(
-                                onTap: _changeZone,
-                                borderRadius: BorderRadius.circular(12),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFDCE7FF),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.location_on_outlined,
-                                        color: LostlyColors.info,
-                                        size: 19,
+                                const SizedBox(height: 8),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _dateButton(
+                                        context.tr('Početak', 'Starts'),
+                                        _date(_startsAt),
+                                        () => _pickDate(start: true),
                                       ),
-                                      const SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          '${context.tr('Zona', 'Zone')}: $_locationText, $_radius m',
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _dateButton(
+                                        context.tr('Kraj', 'Ends'),
+                                        _date(_endsAt),
+                                        () => _pickDate(start: false),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                InkWell(
+                                  onTap: _changeZone,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFDCE7FF),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.location_on_outlined,
+                                          color: LostlyColors.info,
+                                          size: 19,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '${context.tr('Zona događaja', 'Event zone')}, $_radius m',
+                                            style: const TextStyle(
+                                              color: LostlyColors.info,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          context.tr('Promijeni', 'Change'),
                                           style: const TextStyle(
                                             color: LostlyColors.info,
+                                            fontWeight: FontWeight.w700,
                                             fontSize: 12,
                                           ),
                                         ),
-                                      ),
-                                      Text(
-                                        context.tr('Promijeni', 'Change'),
-                                        style: const TextStyle(
-                                          color: LostlyColors.info,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(17, 8, 17, 18),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _busy ? null : _create,
+                  style: profileButtonStyle(background: LostlyColors.signal),
+                  child: _busy
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          context.tr('Kreiraj zajednicu', 'Create community'),
+                        ),
                 ),
-              ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(17, 8, 17, 18),
-            child: FilledButton(
-              onPressed: _busy ? null : _create,
-              style: profileButtonStyle(background: LostlyColors.signal),
-              child: _busy
-                  ? const SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(context.tr('Kreiraj zajednicu', 'Create community')),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     ),
   );
@@ -395,41 +412,54 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
       selected: selected,
       onSelected: (_) => setState(() => _category = value),
       showCheckmark: false,
-      avatar: Icon(icon, size: 17),
+      avatar: Icon(
+        icon,
+        size: 17,
+        color: selected ? context.pageCanvas : context.panelText,
+      ),
       label: Text(context.tr(bosnian, english)),
-      labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
+      labelStyle: TextStyle(
+        fontWeight: FontWeight.w700,
+        fontSize: 12,
+        color: selected ? context.pageCanvas : context.panelText,
+      ),
       backgroundColor: context.panelColor,
-      selectedColor: LostlyColors.signalSoft,
+      selectedColor: context.panelText,
       side: BorderSide(color: context.panelOutline),
     );
   }
 
-  Widget _visibilityChoice(
-    String value,
-    IconData icon,
-    String label,
-  ) => Expanded(
-    child: GestureDetector(
-      onTap: () => setState(() => _visibility = value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        decoration: BoxDecoration(
-          color: _visibility == value ? context.panelColor : Colors.transparent,
-          borderRadius: BorderRadius.circular(11),
-          boxShadow: _visibility == value ? profileShadow : null,
+  Widget _visibilityChoice(String value, IconData icon, String label) =>
+      Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _visibility = value),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+              color: _visibility == value
+                  ? context.panelColor
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: _visibility == value ? profileShadow : null,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 16),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 16),
-            const SizedBox(width: 6),
-            Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-          ],
-        ),
-      ),
-    ),
-  );
+      );
 
   Widget _dateButton(String title, String value, VoidCallback onTap) =>
       OutlinedButton(
@@ -450,8 +480,6 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
             Flexible(
               child: Text(
                 '$title · $value',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: context.panelText),
               ),
             ),

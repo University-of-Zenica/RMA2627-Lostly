@@ -9,6 +9,7 @@ class CommunitySummary {
     this.activeItemCount = 0,
     this.matchCount = 0,
     this.adminName,
+    this.membershipRole,
     this.activeEvent,
   });
 
@@ -21,6 +22,7 @@ class CommunitySummary {
   final int activeItemCount;
   final int matchCount;
   final String? adminName;
+  final String? membershipRole;
   final CommunityEvent? activeEvent;
 
   bool get isPrivate => visibility == 'private';
@@ -36,6 +38,7 @@ class CommunitySummary {
         activeItemCount: json['activeItemCount'] as int? ?? 0,
         matchCount: json['matchCount'] as int? ?? 0,
         adminName: json['adminName'] as String?,
+        membershipRole: json['membershipRole'] as String?,
         activeEvent: json['activeEvent'] is Map<String, dynamic>
             ? CommunityEvent.fromJson(
                 json['activeEvent'] as Map<String, dynamic>,
@@ -159,6 +162,8 @@ class CommunityItem {
     required this.category,
     required this.createdAt,
     this.location,
+    this.communityEventId,
+    this.photoUrl,
   });
 
   final String id;
@@ -168,6 +173,8 @@ class CommunityItem {
   final String category;
   final DateTime createdAt;
   final String? location;
+  final String? communityEventId;
+  final String? photoUrl;
 
   factory CommunityItem.fromJson(Map<String, dynamic> json) => CommunityItem(
     id: json['id'] as String,
@@ -177,6 +184,8 @@ class CommunityItem {
     category: json['category'] as String,
     createdAt: DateTime.parse(json['createdAt'] as String),
     location: json['location'] as String?,
+    communityEventId: json['communityEventId'] as String?,
+    photoUrl: json['photoUrl'] as String?,
   );
 }
 

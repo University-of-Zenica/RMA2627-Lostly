@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -28,6 +29,29 @@ class MediaStorage {
   final String projectUrl;
   final String bucket;
   final String _key;
+
+  Future<void> resolveReportPhotos(List<Map<String, Object?>> reports) async {
+    final paths = reports
+        .map((report) => report['photoUrl'])
+        .whereType<String>()
+        .where((value) => value.startsWith('items/'));
+    Map<String, String> urls;
+    try {
+      urls = await signedUrls(paths);
+    } on MediaStorageException catch (error) {
+      developer.log(error.toString(), name: 'lostly.media');
+      urls = {};
+    } on FormatException {
+      developer.log('Invalid Storage signing response', name: 'lostly.media');
+      urls = {};
+    }
+    for (final report in reports) {
+      final path = report['photoUrl'];
+      if (path is String && path.startsWith('items/')) {
+        report['photoUrl'] = urls[path];
+      }
+    }
+  }
 
   Uri _uri(List<String> segments) {
     final project = Uri.tryParse(projectUrl);
@@ -109,9 +133,12 @@ class MediaStorage {
       'sign',
       bucket,
     ], body: jsonEncode({'paths': unique.toList(), 'expiresIn': 3600}));
-    final entries = jsonDecode(response.body) as List;
+    final entries = jsonDecode(response.body);
+    if (entries is! List) {
+      throw const FormatException('Expected an array of signed photo URLs');
+    }
     return {
-      for (final entry in entries)
+      for (final entry in entries.whereType<Map<String, dynamic>>())
         if (entry['path'] is String && entry['signedURL'] is String)
           entry['path'] as String: _uri([])
               .resolve('/storage/v1${entry['signedURL']}')

@@ -60,6 +60,12 @@ class ApiRoutes {
       (request, code) => communityController.previewInvite(request, code),
     );
     router.post('/api/communities/join', _protected(communityController.join));
+    router.delete(
+      '/api/communities/<id>/membership',
+      (request, id) => _protected(
+        (request) => communityController.leave(request, id),
+      )(request),
+    );
     router.get(
       '/api/communities/events/<eventId>',
       (request, eventId) => _protected(

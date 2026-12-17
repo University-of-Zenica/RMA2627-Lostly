@@ -2,12 +2,31 @@ import 'dart:math';
 
 import 'package:postgres/postgres.dart';
 
+import '../services/media_storage.dart';
+import 'match_repository.dart';
+
 class CommunityRepository {
-  CommunityRepository(this._database);
+  CommunityRepository(this._database, [MediaStorage? storage])
+    : _storage = storage ?? MediaStorage.fromEnvironment();
 
   final Connection _database;
+  final MediaStorage _storage;
   static final _random = Random.secure();
   static const _codeCharacters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  static const _visibleMatches =
+      '''
+    FROM matches m
+    JOIN item_reports lost ON lost.report_id = m.lost_report_id
+    JOIN item_reports found ON found.report_id = m.found_report_id
+    LEFT JOIN groups lost_group ON lost_group.group_id = lost.group_id
+    LEFT JOIN groups found_group ON found_group.group_id = found.group_id
+    LEFT JOIN communities lost_community ON lost_community.id = lost.community_id
+    LEFT JOIN communities found_community ON found_community.id = found.community_id
+    WHERE lost.user_id = \$1
+      AND lost.status = 'OPEN' AND found.status = 'OPEN'
+      AND lower(m.status) IN ('pending', 'new', 'viewed', 'claimed')
+      ${MatchRepository.visibilityFilter}
+  ''';
 
   String _randomCode(int length) => List.generate(
     length,
@@ -19,9 +38,8 @@ class CommunityRepository {
       '''SELECT c.id, c.code, c.name, c.category, c.visibility,
         (SELECT COUNT(*) FROM community_members cm WHERE cm.community_id = c.id)::int,
         (SELECT COUNT(*) FROM item_reports r WHERE r.community_id = c.id AND r.status = 'OPEN')::int,
-        (SELECT COUNT(DISTINCT m.match_id) FROM matches m
-          JOIN item_reports r ON r.report_id IN (m.lost_report_id, m.found_report_id)
-          WHERE r.community_id = c.id)::int,
+        (SELECT COUNT(*) $_visibleMatches
+          AND c.id IN (lost.community_id, found.community_id))::int,
         active_event.id, active_event.title, active_event.starts_at, active_event.ends_at
       FROM communities c
       JOIN community_members mine ON mine.community_id = c.id AND mine.user_id = \$1
@@ -162,11 +180,13 @@ class CommunityRepository {
         active.longitude::float8, active.radius_meters, active.starts_at, active.ends_at,
         (SELECT COUNT(*) FROM community_members cm WHERE cm.community_id = c.id)::int,
         (SELECT COUNT(*) FROM item_reports r WHERE r.community_id = c.id AND r.status = 'OPEN')::int,
-        (SELECT COUNT(DISTINCT m.match_id) FROM matches m
-          JOIN item_reports r ON r.report_id IN (m.lost_report_id, m.found_report_id)
-          WHERE r.community_id = c.id)::int,
-        current_invite.invite_code, current_invite.slug, current_invite.expires_at
+        (SELECT COUNT(*) $_visibleMatches
+          AND c.id IN (lost.community_id, found.community_id))::int,
+        current_invite.invite_code, current_invite.slug, current_invite.expires_at,
+        viewer.role
       FROM communities c
+      LEFT JOIN community_members viewer
+        ON viewer.community_id = c.id AND viewer.user_id = \$1
       LEFT JOIN LATERAL (
         SELECT u.name FROM community_members cm
         JOIN users u ON u.user_id = cm.user_id
@@ -187,53 +207,61 @@ class CommunityRepository {
           AND EXISTS (
             SELECT 1 FROM community_members admin_member
             WHERE admin_member.community_id = c.id
-              AND admin_member.user_id = \$2 AND admin_member.role = 'admin'
+              AND admin_member.user_id = \$1 AND admin_member.role = 'admin'
           )
         ORDER BY i.created_at DESC, i.id LIMIT 1
       ) current_invite ON TRUE
-      WHERE c.id = \$1 AND (
-        c.visibility = 'public' OR EXISTS (
-          SELECT 1 FROM community_members mine
-          WHERE mine.community_id = c.id AND mine.user_id = \$2
-        )
+      WHERE c.id = \$2 AND (
+        c.visibility = 'public' OR viewer.role IS NOT NULL
       )''',
-      parameters: [id, userId],
+      parameters: [userId, id],
     );
     if (rows.isEmpty) return null;
     final row = rows.first;
-    final members = await _database.execute(
-      '''SELECT u.user_id, u.name, u.avatar_url, cm.role, cm.joined_at
+    final members = row[21] == null
+        ? <ResultRow>[]
+        : await _database.execute(
+            '''SELECT u.user_id, u.name, u.avatar_url, cm.role, cm.joined_at
       FROM community_members cm JOIN users u ON u.user_id = cm.user_id
       WHERE cm.community_id = \$1 ORDER BY cm.role DESC, cm.joined_at, u.name''',
-      parameters: [id],
-    );
+            parameters: [id],
+          );
     final items = await _database.execute(
       '''SELECT r.report_id, r.title, r.type, r.status, r.created_at, c.name,
-        r.location_name
+        r.location_name, r.community_event_id::text,
+        (SELECT p.photo_url FROM item_photos p WHERE p.report_id = r.report_id
+         ORDER BY p.position, p.created_at, p.photo_id LIMIT 1)
       FROM item_reports r JOIN categories c ON c.category_id = r.category_id
+      LEFT JOIN groups legacy ON legacy.group_id = r.group_id
       WHERE r.community_id = \$1 AND r.status = 'OPEN'
+        AND (NOT COALESCE(legacy.is_private, false) OR r.user_id = \$2 OR EXISTS (
+          SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$2
+        ))
       ORDER BY r.created_at DESC LIMIT 100''',
-      parameters: [id],
-    );
-    final matches = await _database.execute(
-      '''SELECT DISTINCT m.match_id, m.similarity_score::double precision,
-        lost.title, found.title, m.created_at
-      FROM matches m
-      JOIN item_reports lost ON lost.report_id = m.lost_report_id
-      JOIN item_reports found ON found.report_id = m.found_report_id
-      LEFT JOIN communities lost_community ON lost_community.id = lost.community_id
-      LEFT JOIN communities found_community ON found_community.id = found.community_id
-      WHERE (lost.community_id = \$1 OR found.community_id = \$1)
-        AND (lost_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-          SELECT 1 FROM community_members cm
-          WHERE cm.community_id = lost.community_id AND cm.user_id = \$2
-        ))
-        AND (found_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-          SELECT 1 FROM community_members cm
-          WHERE cm.community_id = found.community_id AND cm.user_id = \$2
-        ))
-      ORDER BY m.created_at DESC LIMIT 100''',
       parameters: [id, userId],
+    );
+    final reports = [
+      for (final item in items)
+        <String, Object?>{
+          'id': item[0].toString(),
+          'title': item[1],
+          'type': item[2],
+          'status': item[3],
+          'createdAt': (item[4] as DateTime).toIso8601String(),
+          'category': item[5],
+          'location': item[6],
+          'communityEventId': item[7],
+          'photoUrl': item[8],
+        },
+    ];
+    await _storage.resolveReportPhotos(reports);
+    final matches = await _database.execute(
+      '''SELECT m.match_id, m.similarity_score::double precision,
+        lost.title, found.title, m.created_at
+      $_visibleMatches
+        AND \$2 IN (lost.community_id, found.community_id)
+      ORDER BY m.created_at DESC LIMIT 100''',
+      parameters: [userId, id],
     );
     return {
       'community': {
@@ -248,6 +276,7 @@ class CommunityRepository {
         'memberCount': row[15],
         'activeItemCount': row[16],
         'matchCount': row[17],
+        'membershipRole': row[21],
       },
       'invite': row[18] == null
           ? null
@@ -266,18 +295,7 @@ class CommunityRepository {
             'joinedAt': (member[4] as DateTime).toIso8601String(),
           },
       ],
-      'items': [
-        for (final item in items)
-          {
-            'id': item[0].toString(),
-            'title': item[1],
-            'type': item[2],
-            'status': item[3],
-            'createdAt': (item[4] as DateTime).toIso8601String(),
-            'category': item[5],
-            'location': item[6],
-          },
-      ],
+      'items': reports,
       'matches': [
         for (final match in matches)
           {
@@ -342,12 +360,11 @@ class CommunityRepository {
     final rows = await _database.execute(
       '''SELECT e.id, e.title, e.location_text, e.latitude::float8,
         e.longitude::float8, e.radius_meters, e.starts_at, e.ends_at,
-        e.community_id, c.name, c.visibility
+        e.community_id, c.name, viewer.role
       FROM community_events e JOIN communities c ON c.id = e.community_id
-      WHERE e.id = \$1 AND (c.visibility = 'public' OR EXISTS (
-        SELECT 1 FROM community_members cm
-        WHERE cm.community_id = c.id AND cm.user_id = \$2
-      ))''',
+      LEFT JOIN community_members viewer
+        ON viewer.community_id = c.id AND viewer.user_id = \$2
+      WHERE e.id = \$1 AND (c.visibility = 'public' OR viewer.role IS NOT NULL)''',
       parameters: [eventId, userId],
     );
     if (rows.isEmpty) return null;
@@ -357,22 +374,13 @@ class CommunityRepository {
         COUNT(*) FILTER (WHERE r.type = 'LOST')::int,
         COUNT(*) FILTER (WHERE r.type = 'FOUND')::int
       FROM item_reports r
-      WHERE r.community_id = \$1 AND r.status = 'OPEN'
-        AND r.location_lat IS NOT NULL AND r.location_lng IS NOT NULL
-        AND 6371000 * 2 * ASIN(SQRT(
-          POWER(SIN(RADIANS(r.location_lat::double precision - \$2) / 2), 2) +
-          COS(RADIANS(\$2)) * COS(RADIANS(r.location_lat::double precision)) *
-          POWER(SIN(RADIANS(r.location_lng::double precision - \$3) / 2), 2)
-        )) <= \$4''',
-      parameters: [row[8], row[3], row[4], row[5]],
+      WHERE r.community_event_id = \$1 AND r.status = 'OPEN' ''',
+      parameters: [eventId],
     );
     final matchRows = await _database.execute(
-      '''SELECT COUNT(DISTINCT m.match_id)::int
-      FROM matches m
-      JOIN item_reports lost ON lost.report_id = m.lost_report_id
-      JOIN item_reports found ON found.report_id = m.found_report_id
-      WHERE (lost.community_event_id = \$1 OR found.community_event_id = \$1)''',
-      parameters: [eventId],
+      '''SELECT COUNT(*)::int $_visibleMatches
+      AND \$2 IN (lost.community_event_id, found.community_event_id)''',
+      parameters: [userId, eventId],
     );
     final items = await _database.execute(
       '''SELECT report_id, title, type, location_name,
@@ -387,6 +395,7 @@ class CommunityRepository {
       ..._eventMap(row, 0),
       'communityId': row[8].toString(),
       'communityName': row[9],
+      'membershipRole': row[10],
       'lostCount': counts.first[0],
       'foundCount': counts.first[1],
       'matchCount': matchRows.first[0],
@@ -442,7 +451,7 @@ class CommunityRepository {
             JOIN communities c ON c.id = i.community_id
             WHERE UPPER(i.invite_code) = UPPER(\$1)
               AND i.revoked_at IS NULL AND i.expires_at > NOW()
-            FOR UPDATE OF i''',
+            ''',
             parameters: [inviteCode],
           )
         : await tx.execute(
@@ -452,18 +461,62 @@ class CommunityRepository {
           );
     if (rows.isEmpty) return null;
     final id = rows.first[0].toString();
+    if (inviteCode != null) {
+      await _lockCommunity(tx, id);
+      final invite = await tx.execute(
+        '''SELECT 1 FROM community_invites
+        WHERE UPPER(invite_code) = UPPER(\$1) AND community_id = \$2
+          AND revoked_at IS NULL AND expires_at > NOW()''',
+        parameters: [inviteCode, id],
+      );
+      if (invite.isEmpty) return null;
+    }
     await tx.execute(
       '''INSERT INTO community_members (community_id, user_id, role)
-      VALUES (\$1, \$2, 'member') ON CONFLICT (community_id, user_id) DO NOTHING''',
+      SELECT \$1, \$2, CASE WHEN EXISTS (
+        SELECT 1 FROM community_members WHERE community_id = \$1 AND role = 'admin'
+      ) THEN 'member' ELSE 'admin' END
+      ON CONFLICT (community_id, user_id) DO NOTHING''',
       parameters: [id, userId],
     );
     return {'communityId': id};
   });
 
+  Future<void> _lockCommunity(Session tx, String id) async {
+    await tx.execute(
+      'SELECT id FROM communities WHERE id = \$1 FOR UPDATE',
+      parameters: [id],
+    );
+  }
+
+  Future<void> leave(String id, String userId) async {
+    await _database.runTx((tx) async {
+      await _lockCommunity(tx, id);
+      final removed = await tx.execute(
+        '''DELETE FROM community_members
+        WHERE community_id = \$1 AND user_id = \$2 RETURNING role''',
+        parameters: [id, userId],
+      );
+      if (removed.firstOrNull?[0] != 'admin') return;
+      await tx.execute(
+        '''UPDATE community_members SET role = 'admin'
+        WHERE id = (
+          SELECT id FROM community_members
+          WHERE community_id = \$1
+          ORDER BY joined_at, id LIMIT 1
+        ) AND NOT EXISTS (
+          SELECT 1 FROM community_members WHERE community_id = \$1 AND role = 'admin'
+        )''',
+        parameters: [id],
+      );
+    });
+  }
+
   Future<Map<String, Object?>?> regenerateInvite(
     String communityId,
     String userId,
   ) async => _database.runTx((tx) async {
+    await _lockCommunity(tx, communityId);
     final admin = await tx.execute(
       '''SELECT 1 FROM community_members
       WHERE community_id = \$1 AND user_id = \$2 AND role = 'admin' FOR UPDATE''',

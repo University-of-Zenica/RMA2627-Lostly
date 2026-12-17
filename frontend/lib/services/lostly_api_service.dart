@@ -106,6 +106,7 @@ class MatchReport {
     this.eventId,
     this.eventTitle,
     this.reporter,
+    this.photoUrl,
   });
 
   final String id;
@@ -125,6 +126,7 @@ class MatchReport {
   final String? eventId;
   final String? eventTitle;
   final String? reporter;
+  final String? photoUrl;
 
   factory MatchReport.fromJson(Map<String, dynamic> json) => MatchReport(
     id: json['id'] as String,
@@ -144,6 +146,7 @@ class MatchReport {
     eventId: json['eventId'] as String?,
     eventTitle: json['eventTitle'] as String?,
     reporter: json['reporter'] as String?,
+    photoUrl: json['photoUrl'] as String?,
   );
 }
 
@@ -599,7 +602,7 @@ class LostlyApiService {
         'name': name,
         'category': category,
         'visibility': visibility,
-        if (event != null) 'event': event,
+        'event': ?event,
       },
     );
     return CommunityCreationResult.fromJson(json);
@@ -637,12 +640,13 @@ class LostlyApiService {
     final json = await _request(
       'POST',
       '/communities/join',
-      body: {
-        if (inviteCode != null) 'invite_code': inviteCode,
-        if (communityId != null) 'community_id': communityId,
-      },
+      body: {'invite_code': ?inviteCode, 'community_id': ?communityId},
     );
     return json['communityId'] as String;
+  }
+
+  Future<void> leaveCommunity(String communityId) async {
+    await _request('DELETE', '/communities/$communityId/membership');
   }
 
   Future<CommunityInvite> regenerateCommunityInvite(String communityId) async {
@@ -741,8 +745,11 @@ class LostlyApiService {
   String _reportsCacheKey(Uri uri) =>
       'lostly_reports_${Uri.encodeComponent(uri.query)}';
 
-  Future<Map<String, dynamic>?> getSavedReportDraft() async {
-    final saved = await _localStateStorage.read(_reportDraftKey);
+  String _draftKey(String? scope) =>
+      scope == null ? _reportDraftKey : '${_reportDraftKey}_$scope';
+
+  Future<Map<String, dynamic>?> getSavedReportDraft({String? scope}) async {
+    final saved = await _localStateStorage.read(_draftKey(scope));
     if (saved == null) return null;
     final json = jsonDecode(saved);
     if (json is! Map<String, dynamic>) {
@@ -751,11 +758,11 @@ class LostlyApiService {
     return json;
   }
 
-  Future<void> saveReportDraft(Map<String, Object?> draft) =>
-      _localStateStorage.write(_reportDraftKey, jsonEncode(draft));
+  Future<void> saveReportDraft(Map<String, Object?> draft, {String? scope}) =>
+      _localStateStorage.write(_draftKey(scope), jsonEncode(draft));
 
-  Future<void> clearSavedReportDraft() =>
-      _localStateStorage.delete(_reportDraftKey);
+  Future<void> clearSavedReportDraft({String? scope}) =>
+      _localStateStorage.delete(_draftKey(scope));
 
   Future<MatchSummary> getMatchSummary() async {
     final json = await _request('GET', '/matches/summary');
@@ -781,9 +788,7 @@ class LostlyApiService {
   }
 
   Future<MatchList> getMatches({String? lostItemId}) async {
-    final uri = _uri('/matches', {
-      if (lostItemId != null) 'lost_item_id': lostItemId,
-    });
+    final uri = _uri('/matches', {'lost_item_id': ?lostItemId});
     return MatchList.fromJson(await _requestUri('GET', uri));
   }
 
@@ -951,6 +956,7 @@ class LostlyApiService {
         ),
         _ => _client.post(uri, headers: headers, body: jsonEncode(body)),
       }.timeout(const Duration(seconds: 12));
+      if (response.statusCode == 204) return {};
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) {
         throw const LostlyApiException('Server je vratio neispravan odgovor.');

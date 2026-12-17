@@ -134,6 +134,12 @@ class CommunityController {
         : jsonResponse(200, result);
   }
 
+  Future<Response> leave(Request request, String id) async {
+    if (!isUuid(id)) return jsonResponse(400, {'message': 'Neispravan ID.'});
+    await _repository.leave(id, request.context['userId']! as String);
+    return Response(204);
+  }
+
   Future<Response> regenerateInvite(Request request, String id) async {
     if (!isUuid(id)) return jsonResponse(400, {'message': 'Neispravan ID.'});
     final invite = await _repository.regenerateInvite(
