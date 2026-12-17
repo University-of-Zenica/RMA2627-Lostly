@@ -27,7 +27,9 @@ class _MatchesScreenState extends State<MatchesScreen> {
 
   Future<void> _refresh() async {
     final next = widget.api.getMatches(lostItemId: _selectedLostItemId);
-    setState(() => _matches = next);
+    setState(() {
+      _matches = next;
+    });
     try {
       await next;
     } on LostlyApiException {
