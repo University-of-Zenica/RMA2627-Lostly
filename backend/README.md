@@ -14,6 +14,46 @@ The backend is a Shelf REST API. Its code is organized by responsibility under
 Run the API from `backend/` with `dart run bin/server.dart`. Apply database
 migrations and seed data with `dart run bin/setup_database.dart`.
 
+## Deploy the API on Vercel
+
+1. Import this repository into a Vercel project and select the branch containing
+   the deployment files. Set **Root Directory** to `backend` and **Framework
+   Preset** to **Other**. The repository's `vercel.json` supplies the build
+   command. Leave the dashboard's Output Directory override off.
+2. Add the existing `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`,
+   `DB_PASSWORD`, and `JWT_SECRET` values under **Settings → Environment
+   Variables**. Keep the JWT secret if existing sessions should stay valid.
+   Database connections on Vercel default to verified TLS
+   (`DB_SSL_MODE=verifyFull`). Supabase connections use the bundled public
+   Supabase CA certificate automatically. For another provider's custom root
+   CA certificate, set `DB_SSL_ROOT_CERT` to its PEM contents in Vercel. Keep
+   `DB_HOST` set to the provider's certificate-matching hostname; do not use
+   `DB_SSL_MODE=require` as a permanent workaround because it skips certificate
+   validation. The build does not run migrations or seeds.
+3. Copy `SUPABASE_URL`, `SUPABASE_MEDIA_BUCKET`, and `SUPABASE_SECRET_KEY`
+   into the same environment for report photos. Set `RESEND_API_KEY` if you
+   use email, and set `PUBLIC_URL` to the public backend origin, for example
+   `https://lostlybackend.vercel.app`, for password reset links.
+4. From `backend/`, with `.env` pointing to the same PostgreSQL database as
+   Vercel, run `dart run bin/setup_database.dart --migrations-only` before
+   deploying. This applies pending schema changes, including admin moderation,
+   without loading sample data.
+5. Deploy and open `https://<your-project>.vercel.app` or
+   `https://<your-project>.vercel.app/api/health`. Both return
+   `{"status":"ok"}`. Check sign-in and open a report with a stored photo
+   before switching the app to the new URL.
+6. The Flutter app defaults to `https://lostlybackend.vercel.app/api`.
+   Assign that domain to the backend project or build the app with
+   `--dart-define=LOSTLY_API_URL=https://<your-project>.vercel.app/api`.
+
+The build compiles the Shelf backend to a Linux x64 Dart executable and bundles
+it with a small Node.js bridge in one Vercel Function. All `/api/*` requests
+reach the existing Shelf router. Local development still uses
+`dart run bin/server.dart`. Keep secret values in the Vercel environment or
+the local ignored `.env` file.
+
+## Media storage
+
 Lost and found report photos use a private Supabase Storage bucket. Set
 `SUPABASE_URL`, `SUPABASE_MEDIA_BUCKET`, and `SUPABASE_SECRET_KEY` in the backend
 environment. The bucket must accept PNG uploads. PostgreSQL stores each object
@@ -101,3 +141,29 @@ dart run bin/server.dart
 
 For reuse across terminals, put the generated value in the ignored `backend/.env`
 file as `JWT_SECRET=<value>`.
+
+### Administrator access
+
+Apply migration `027_admin_moderation.sql` using the normal database setup.
+Register or sign in with a regular Lostly account, then run this command from
+`backend/` using the email of the account you want to promote:
+
+```powershell
+dart run bin/grant_admin.dart your-email@example.com
+```
+
+The command uses the database in your local `.env`. Alternatively, run this
+statement in the Supabase SQL editor connected to the same database:
+
+```sql
+UPDATE users SET role = 'admin'
+WHERE lower(email) = lower('your-email@example.com') AND is_active AND NOT suspended;
+```
+
+Sign out and sign in again using the account's existing password. Lostly opens
+the moderation dashboard automatically. Tap **User view** to use the normal
+app, then **Administration** in the profile to return to the dashboard.
+
+Administrators can review flagged posts and safety reports, manage warnings,
+and suspend or restore accounts. Regular users can flag posts from the item
+details menu and view their own safety reports from their profile.

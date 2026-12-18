@@ -10,6 +10,7 @@ import '../models/lostly_user.dart';
 import '../services/lostly_api_service.dart';
 import 'forgot_password_screen.dart';
 import 'home_screen.dart';
+import 'admin_screen.dart';
 import 'register_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -56,7 +57,9 @@ class _LoginScreenState extends State<LoginScreen> {
   void _openHome(LostlyUser user) {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(
-        builder: (_) => HomeScreen(user: user, apiService: _api),
+        builder: (_) => user.isAdmin
+            ? AdminScreen(user: user, api: _api)
+            : HomeScreen(user: user, apiService: _api),
       ),
       (_) => false,
     );

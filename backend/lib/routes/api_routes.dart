@@ -2,6 +2,7 @@ import 'package:shelf_router/shelf_router.dart';
 import 'package:shelf/shelf.dart';
 
 import '../controllers/auth_controller.dart';
+import '../controllers/admin_controller.dart';
 import '../controllers/catalog_controller.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/community_controller.dart';
@@ -16,6 +17,7 @@ import '../services/jwt_service.dart';
 class ApiRoutes {
   ApiRoutes({
     required this.healthController,
+    required this.adminController,
     required this.authController,
     required this.catalogController,
     required this.reportController,
@@ -28,6 +30,7 @@ class ApiRoutes {
   });
 
   final HealthController healthController;
+  final AdminController adminController;
   final AuthController authController;
   final CatalogController catalogController;
   final ReportController reportController;
@@ -41,6 +44,35 @@ class ApiRoutes {
   Router get router {
     final router = Router();
     router.get('/api/health', healthController.health);
+    router.get(
+      '/api/admin/<resource>',
+      (request, resource) => _protected(
+        (request) => adminController.handle(request, resource),
+      )(request),
+    );
+    router.get(
+      '/api/admin/<resource>/<id>',
+      (request, resource, id) => _protected(
+        (request) => adminController.handle(request, resource, id),
+      )(request),
+    );
+    router.get(
+      '/api/admin/users/<id>/reports',
+      (request, id) => _protected(
+        (request) => adminController.handle(request, 'users', id, 'reports'),
+      )(request),
+    );
+    router.post(
+      '/api/admin/<resource>/<id>',
+      (request, resource, id) => _protected(
+        (request) => adminController.handle(request, resource, id),
+      )(request),
+    );
+    router.post(
+      '/api/reports/<id>/flag',
+      (request, id) =>
+          _protected((request) => adminController.flag(request, id))(request),
+    );
     router.post('/api/auth/register', authController.register);
     router.post('/api/auth/login', authController.login);
     router.post('/api/auth/forgot-password', authController.forgotPassword);

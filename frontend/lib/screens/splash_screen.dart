@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'home_screen.dart';
+import 'admin_screen.dart';
 import 'welcome_screen.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -46,6 +47,8 @@ class _SplashScreenState extends State<SplashScreen>
       MaterialPageRoute<void>(
         builder: (_) => user == null
             ? const WelcomeScreen()
+            : user.isAdmin
+            ? AdminScreen(user: user, api: api)
             : HomeScreen(user: user, apiService: api),
       ),
     );

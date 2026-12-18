@@ -161,7 +161,7 @@ class ReportRepository {
   ''';
 
   static const _matchEligibility = '''
-    r.status = 'OPEN' AND owner.is_active AND NOT COALESCE(visibility.is_private, FALSE)
+    r.status = 'OPEN' AND owner.is_active AND NOT owner.suspended AND NOT COALESCE(visibility.is_private, FALSE)
     AND (community_visibility.visibility IS DISTINCT FROM 'private' OR EXISTS (
       SELECT 1 FROM community_members cm
       WHERE cm.community_id = r.community_id AND cm.user_id = r.user_id
@@ -352,7 +352,7 @@ class ReportRepository {
       'JOIN users u ON u.user_id = r.user_id '
       'LEFT JOIN groups g ON g.group_id = r.group_id '
       'LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id '
-      'WHERE r.status = \'OPEN\' AND (NOT COALESCE(g.is_private, FALSE) OR EXISTS '
+      'WHERE r.status = \'OPEN\' AND NOT u.suspended AND (NOT COALESCE(g.is_private, FALSE) OR EXISTS '
       '(SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$9::uuid)) '
       'AND (community_visibility.visibility IS DISTINCT FROM \'private\' OR EXISTS '
       '(SELECT 1 FROM community_members cm WHERE cm.community_id = r.community_id AND cm.user_id = \$9::uuid)) '
@@ -719,7 +719,7 @@ class ReportRepository {
            JOIN return_confirmations c USING(request_id) WHERE m.found_report_id = f.report_id)))
       FROM item_reports r JOIN users u USING(user_id) LEFT JOIN groups g ON g.group_id=r.group_id
       LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id
-      WHERE r.report_id = \$1
+      WHERE r.report_id = \$1 AND NOT u.suspended
         AND (community_visibility.visibility IS DISTINCT FROM 'private' OR EXISTS (
           SELECT 1 FROM community_members cm
           WHERE cm.community_id = r.community_id AND cm.user_id = \$2

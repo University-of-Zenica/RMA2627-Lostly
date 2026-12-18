@@ -81,7 +81,7 @@ Widget incidentCard(BuildContext context, Widget child, {double radius = 17}) {
         ),
       ],
     ),
-    child: child,
+    child: Material(type: MaterialType.transparency, borderRadius: BorderRadius.circular(radius), child: child),
   );
 }
 

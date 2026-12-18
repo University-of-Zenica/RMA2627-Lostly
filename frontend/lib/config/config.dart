@@ -3,7 +3,7 @@ class AppConfig {
 
   static const String apiBaseUrl = String.fromEnvironment(
     'LOSTLY_API_URL',
-    defaultValue: 'http://localhost:8080/api',
+    defaultValue: 'https://lostlybackend.vercel.app/api',
   );
 
   static const double searchLatitude = 43.8563;

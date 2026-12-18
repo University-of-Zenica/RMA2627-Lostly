@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:shelf/shelf.dart';
@@ -10,16 +11,22 @@ Future<void> main() async {
   final jwtService = JwtService(environmentValue('JWT_SECRET', ''));
   final database = await openDatabase();
 
-  final handler = Pipeline()
-      .addMiddleware(logRequests())
+  var pipeline = const Pipeline();
+  if (!isVercelWorker) pipeline = pipeline.addMiddleware(logRequests());
+  final handler = pipeline
       .addMiddleware(corsMiddleware())
       .addHandler(createApiHandler(database, jwtService: jwtService));
 
   final server = await shelf_io.serve(
     handler,
-    environmentValue('SERVER_HOST', '0.0.0.0'),
-    int.parse(environmentValue('SERVER_PORT', '8080')),
+    isVercelWorker
+        ? InternetAddress.loopbackIPv4
+        : environmentValue('SERVER_HOST', '0.0.0.0'),
+    isVercelWorker ? 0 : int.parse(environmentValue('SERVER_PORT', '8080')),
   );
 
   stdout.writeln('Lostly API running on port ${server.port}');
+  if (isVercelWorker) {
+    unawaited(database.closed.then((_) => server.close(force: true)));
+  }
 }

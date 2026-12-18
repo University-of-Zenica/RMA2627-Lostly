@@ -8,6 +8,7 @@ class LostlyUser {
     this.avatar,
     this.emailVerified = false,
     this.createdAt,
+    this.role = 'user',
   });
 
   final String id;
@@ -18,6 +19,8 @@ class LostlyUser {
   final String? avatar;
   final bool emailVerified;
   final DateTime? createdAt;
+  final String role;
+  bool get isAdmin => role == 'admin';
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -28,6 +31,7 @@ class LostlyUser {
     'avatar': avatar,
     'emailVerified': emailVerified,
     'createdAt': createdAt?.toIso8601String(),
+    'role': role,
   };
 
   factory LostlyUser.fromJson(Map<String, dynamic> json) => LostlyUser(
@@ -38,6 +42,7 @@ class LostlyUser {
     city: json['city'] as String?,
     avatar: json['avatar'] as String?,
     emailVerified: json['emailVerified'] as bool? ?? false,
+    role: json['role'] as String? ?? 'user',
     createdAt: (json['createdAt'] as String?) == null
         ? null
         : DateTime.parse(json['createdAt'] as String),

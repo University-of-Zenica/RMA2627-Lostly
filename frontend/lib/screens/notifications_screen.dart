@@ -8,6 +8,7 @@ import '../models/lostly_notification.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'profile_screen.dart';
+import 'admin_moderation_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({
@@ -242,6 +243,11 @@ class _NotificationRow extends StatelessWidget {
         LostlyColors.lostSoft,
         const Color(0xFFA82C14),
       ),
+      'warning' => (
+        Icons.warning_amber,
+        LostlyColors.signalSoft,
+        LostlyColors.graphite,
+      ),
       'match' => (Icons.join_inner, LostlyColors.signal, LostlyColors.graphite),
       'message' => (
         Icons.chat_bubble_outline,
@@ -278,7 +284,16 @@ class _NotificationRow extends StatelessWidget {
         ? context.tr('prije $minutes min', '$minutes min ago')
         : context.tr('prije ${minutes ~/ 60} h', '${minutes ~/ 60} hr ago');
     final title = switch (item.kind) {
-      'incident' => context.tr(item.title, 'Safety report reviewed.'),
+      'incident' => context.tr(
+        item.title,
+        item.title == 'Potrebni su dodatni podaci.'
+            ? 'Additional information requested.'
+            : 'Safety report reviewed.',
+      ),
+      'warning' => context.tr(
+        'Upozorenje administratora',
+        'Administrator warning',
+      ),
       'match' => context.tr(
         item.title,
         item.title.replaceFirst('Novo poklapanje', 'New match'),
@@ -289,21 +304,29 @@ class _NotificationRow extends StatelessWidget {
       'reminder' => context.tr(item.title, 'Report open for 30 days.'),
       _ => item.title,
     };
-    final body = context.tr(item.body, switch (item.kind) {
-      'message' => item.body.replaceFirst(
-        'vam je poslao poruku:',
-        'sent you a message:',
-      ),
-      'match' => item.body.replaceFirst('za vašu prijavu', 'for your report'),
-      'accepted' => 'Arrange to pick up the item.',
-      'rejected' => 'You can send a new request with more details.',
-      'nearby' => item.body.replaceFirst(
-        'novih prijava u vašem području',
-        'new reports in your area',
-      ),
-      'reminder' => 'Is your report still active?',
-      _ => item.body,
-    });
+    final body = item.kind == 'warning'
+        ? item.body
+              .split(', ')
+              .map((reason) => moderationReason(context, reason))
+              .join(', ')
+        : context.tr(item.body, switch (item.kind) {
+            'message' => item.body.replaceFirst(
+              'vam je poslao poruku:',
+              'sent you a message:',
+            ),
+            'match' => item.body.replaceFirst(
+              'za vašu prijavu',
+              'for your report',
+            ),
+            'accepted' => 'Arrange to pick up the item.',
+            'rejected' => 'You can send a new request with more details.',
+            'nearby' => item.body.replaceFirst(
+              'novih prijava u vašem području',
+              'new reports in your area',
+            ),
+            'reminder' => 'Is your report still active?',
+            _ => item.body,
+          });
     return Material(
       color: unread
           ? context.isDark

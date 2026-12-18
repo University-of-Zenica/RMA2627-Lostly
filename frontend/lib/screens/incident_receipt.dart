@@ -37,7 +37,8 @@ String _status(BuildContext context, Map<String, dynamic> incident) =>
       'OPEN' => context.tr('Primljeno', 'Received'),
       'IN_REVIEW' => context.tr('U pregledu', 'In review'),
       'RESOLVED' || 'CLOSED' => context.tr('Riješeno', 'Resolved'),
-      'REJECTED' => context.tr('Odbijeno', 'Rejected'),
+      'NEEDS_INFO' => context.tr('Potrebni podaci', 'Information requested'),
+      'DISMISSED' || 'REJECTED' => context.tr('Odbijeno', 'Rejected'),
       final String status => status,
       _ => '—',
     };
@@ -89,6 +90,7 @@ class IncidentReceipt extends StatelessWidget {
       'RESOLVED',
       'CLOSED',
       'REJECTED',
+      'DISMISSED',
     }.contains(incident['status']);
     final ticketTitle = [
       incident['title'],
@@ -425,14 +427,114 @@ class _SafetyReports extends StatefulWidget {
   State<_SafetyReports> createState() => _SafetyReportsState();
 }
 
+String incidentCode(Map<String, dynamic> incident) => _code(incident);
+IncidentKind incidentKind(Map<String, dynamic> incident) => _kind(incident);
+String incidentItemCode(Map<String, dynamic> incident) => _itemCode(incident);
+bool incidentResolved(Map<String, dynamic> incident) => const {
+  'RESOLVED',
+  'CLOSED',
+  'REJECTED',
+  'DISMISSED',
+}.contains(incident['status']);
+
+String incidentStamp(BuildContext context, Map<String, dynamic> incident) =>
+    incidentDate(
+      context,
+      DateTime.parse(incident['createdAt'] as String),
+      relative: true,
+    );
+
+Widget incidentStatusBadge(
+  BuildContext context,
+  Map<String, dynamic> incident,
+) => incidentBadge(
+  _status(context, incident),
+  incidentResolved(incident) ? const Color(0xFF075B43) : LostlyColors.graphite,
+  incidentResolved(incident) ? LostlyColors.foundSoft : LostlyColors.signalSoft,
+);
+
+Widget incidentTabs(
+  BuildContext context,
+  bool resolved,
+  String active,
+  String done,
+  ValueChanged<bool> onChanged,
+) {
+  final scheme = Theme.of(context).colorScheme;
+  return Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: scheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Row(
+      children: [
+        for (final value in [false, true])
+          Expanded(
+            child: Material(
+              color: value == resolved
+                  ? scheme.surfaceContainer
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => onChanged(value),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 13,
+                    horizontal: 4,
+                  ),
+                  child: Text(
+                    value ? done : active,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+Future<void> openIncidentPdf(
+  BuildContext context,
+  Map<String, dynamic> incident,
+) => Navigator.push<void>(
+  context,
+  MaterialPageRoute(builder: (_) => _IncidentPdf(incident, null)),
+);
+
 class _SafetyReportsState extends State<_SafetyReports> {
   late var reports = widget.api.getIncidents();
-  String? opening;
+  bool resolved = false;
+  bool opening = false;
 
-  Future<void> _open(String id) async {
-    setState(() => opening = id);
-    await openIncidentReceipt(context, widget.api, id);
-    if (mounted) setState(() => opening = null);
+  Future<void> _open(String id, {bool pdf = false}) async {
+    if (opening) return;
+    setState(() => opening = true);
+    try {
+      if (pdf) {
+        final entry = await widget.api.getIncident(id);
+        if (mounted) await openIncidentPdf(context, entry);
+      } else {
+        await openIncidentReceipt(context, widget.api, id);
+      }
+    } on LostlyApiException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: LocalizedText(
+              'Prijavu nije moguće učitati.',
+              'Could not load the report.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => opening = false);
+    }
   }
 
   @override
@@ -459,45 +561,167 @@ class _SafetyReportsState extends State<_SafetyReports> {
         if (entries == null) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (entries.isEmpty) {
-          return const Center(
-            child: LocalizedText(
-              'Nema sigurnosnih prijava.',
-              'No safety reports yet.',
-            ),
-          );
-        }
-        return ListView.separated(
-          padding: const EdgeInsets.all(20),
-          itemCount: entries.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            final incident = entries[index];
-            final id = incident['id'] as String;
-            final kind = _kind(incident);
-            return incidentCard(
-              context,
-              Material(
-                type: MaterialType.transparency,
-                child: ListTile(
-                  leading: incidentIcon(context, kind.icon),
-                  title: Text(kind.label(context)),
-                  subtitle: Text(
-                    "${incident['title']} · ${_status(context, incident)}",
-                  ),
-                  trailing: opening == id
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.chevron_right),
-                  onTap: opening != null ? null : () => _open(id),
-                ),
-              ),
-            );
+        final done = entries.where(incidentResolved).length;
+        final scheme = Theme.of(context).colorScheme;
+        final shown = entries
+            .where((entry) => incidentResolved(entry) == resolved)
+            .toList();
+        return RefreshIndicator(
+          onRefresh: () async {
+            setState(() => reports = widget.api.getIncidents());
+            await reports;
           },
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(20),
+            children: [
+              incidentTabs(
+                context,
+                resolved,
+                "${context.tr('Aktivne', 'Active')} ${entries.length - done}",
+                "${context.tr('Riješene', 'Resolved')} $done",
+                (value) => setState(() => resolved = value),
+              ),
+              const SizedBox(height: 16),
+              if (shown.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(
+                    child: LocalizedText(
+                      'Nema sigurnosnih prijava.',
+                      'No safety reports yet.',
+                    ),
+                  ),
+                ),
+              for (final entry in shown)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: incidentCard(
+                    context,
+                    Column(
+                      children: [
+                        ListTile(
+                          contentPadding: const EdgeInsets.all(14),
+                          leading: incidentIcon(
+                            context,
+                            incidentKind(entry).icon,
+                            size: 56,
+                          ),
+                          title: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  incidentStatusBadge(context, entry),
+                                  Text(
+                                    incidentStamp(context, entry),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 7),
+                              Text(
+                                incidentKind(entry).label(context),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            [
+                              entry['title'],
+                              incidentItemCode(entry),
+                            ].where((e) => e != null && e != '').join(', '),
+                          ),
+                          onTap: opening
+                              ? null
+                              : () => _open(entry['id'] as String),
+                        ),
+                        Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: CustomPaint(
+                                painter: IncidentDashes(scheme.outlineVariant),
+                                child: const SizedBox(
+                                  width: double.infinity,
+                                  height: 8,
+                                ),
+                              ),
+                            ),
+                            for (final left in [true, false])
+                              Positioned(
+                                left: left ? -8 : null,
+                                right: left ? null : -8,
+                                child: CircleAvatar(
+                                  radius: 8,
+                                  backgroundColor: Theme.of(context)
+                                      .scaffoldBackgroundColor,
+                                ),
+                              ),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.receipt_long_outlined),
+                              const SizedBox(width: 8),
+                              Text(
+                                incidentCode(entry),
+                                style: const TextStyle(
+                                  fontFamily: 'Barlow Condensed',
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 18,
+                                  letterSpacing: 1,
+                                ),
+                              ),
+                              const Spacer(),
+                              TextButton.icon(
+                                onPressed: opening
+                                    ? null
+                                    : () => _open(
+                                        entry['id'] as String,
+                                        pdf: true,
+                                      ),
+                                icon: const Icon(Icons.picture_as_pdf_outlined),
+                                label: const Text('PDF'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         );
       },
+    ),
+    bottomNavigationBar: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: incidentNotice(
+          context,
+          Icons.lock_outline,
+          context.tr(
+            'Prijave vidite samo vi i administratori Lostlyja.',
+            'Only you and Lostly administrators can see these reports.',
+          ),
+        ),
+      ),
     ),
   );
 }

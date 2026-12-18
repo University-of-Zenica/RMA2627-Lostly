@@ -18,6 +18,7 @@ import 'chat_screen.dart';
 import 'communities_screen.dart';
 import 'edit_profile_screen.dart';
 import 'settings_screen.dart';
+import 'admin_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
@@ -171,13 +172,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
               children: [
-                Align(
-                  alignment: Alignment.topRight,
-                  child: IconButton(
-                    tooltip: context.tr('Postavke', 'Settings'),
-                    onPressed: _openSettings,
-                    icon: const Icon(Icons.settings_outlined, size: 28),
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (_user.isAdmin)
+                      TextButton.icon(
+                        onPressed: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => AdminScreen(
+                              user: _user,
+                              api: widget.apiService,
+                            ),
+                          ),
+                        ),
+                        icon: const Icon(Icons.admin_panel_settings_outlined),
+                        label: const LocalizedText(
+                          'Administracija',
+                          'Administration',
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: context.tr('Postavke', 'Settings'),
+                      onPressed: _openSettings,
+                      icon: const Icon(Icons.settings_outlined, size: 28),
+                    ),
+                  ],
                 ),
                 Row(
                   children: [
@@ -2021,6 +2040,8 @@ String _dateLabel(BuildContext context, DateTime date) {
 }
 
 String _closedLabel(BuildContext context, String? reason) => switch (reason) {
+  'MODERATION_REMOVED' => context.tr('Uklonjen', 'Removed'),
+  'STOLEN' => context.tr('Ukraden', 'Stolen'),
   'RETURNED_THROUGH_LOSTLY' => context.tr('Vraćen', 'Returned'),
   'FOUND_MYSELF' => context.tr('Pronađen', 'Found'),
   'NO_LONGER_LOOKING' => context.tr('Zatvoren', 'Closed'),

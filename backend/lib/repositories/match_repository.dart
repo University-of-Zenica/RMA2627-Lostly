@@ -12,6 +12,9 @@ class MatchRepository {
   final MediaStorage _storage;
 
   static const visibilityFilter = '''
+    AND NOT EXISTS (SELECT 1 FROM users owner WHERE owner.user_id IN (lost.user_id, found.user_id) AND owner.suspended)
+    AND COALESCE(lost.closed_reason, '') NOT IN ('MODERATION_REMOVED', 'STOLEN')
+    AND COALESCE(found.closed_reason, '') NOT IN ('MODERATION_REMOVED', 'STOLEN')
     AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
       SELECT 1 FROM group_members gm
       WHERE gm.group_id = lost.group_id AND gm.user_id = \$1
@@ -88,6 +91,7 @@ class MatchRepository {
     LEFT JOIN communities found_community ON found_community.id = found.community_id
     WHERE (lost.user_id = \$1 OR found.user_id = \$1)
       AND lost.status = 'OPEN' AND found.status = 'OPEN'
+      AND NOT lost_user.suspended AND NOT found_user.suspended
       AND lower(m.status) IN ('pending', 'new', 'viewed', 'claimed')
       AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
         SELECT 1 FROM group_members gm

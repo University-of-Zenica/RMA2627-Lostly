@@ -1,0 +1,7 @@
+{
+  "runtime": "nodejs22.x",
+  "architecture": "x86_64",
+  "handler": "bridge.js",
+  "launcherType": "Nodejs",
+  "maxDuration": 60
+}

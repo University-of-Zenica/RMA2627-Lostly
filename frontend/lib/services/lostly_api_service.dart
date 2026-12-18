@@ -936,6 +936,16 @@ class LostlyApiService {
     Map<String, Object?>? body,
   }) => _requestUri(method, _uri(path), body: body);
 
+  Future<Map<String, dynamic>> adminRequest(
+    String method,
+    String path, {
+    Map<String, Object?>? body,
+  }) => _request(method, path, body: body);
+
+  Future<void> flagReport(String id, String reason) async {
+    await _request('POST', '/reports/$id/flag', body: {'reason': reason});
+  }
+
   Future<Map<String, dynamic>> _requestUri(
     String method,
     Uri uri, {
@@ -955,7 +965,7 @@ class LostlyApiService {
           body: jsonEncode(body),
         ),
         _ => _client.post(uri, headers: headers, body: jsonEncode(body)),
-      }.timeout(const Duration(seconds: 12));
+      }.timeout(const Duration(seconds: 60));
       if (response.statusCode == 204) return {};
       final decoded = jsonDecode(response.body);
       if (decoded is! Map<String, dynamic>) {

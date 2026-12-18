@@ -21,68 +21,119 @@ class WelcomeScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: context.welcomeBackground,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const _BrandHeader(),
-              const SizedBox(height: 40),
-              const _ItemPreviews(),
-              const SizedBox(height: 30),
-              Text(
-                'Nešto ste izgubili?\nNešto ste pronašli?',
-                style: TextStyle(
-                  color: context.welcomeText,
-                  fontSize: 42,
-                  height: 1.02,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: -1,
-                  fontFamily: 'Barlow Condensed',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 700;
+            final gap = compact ? 12.0 : 20.0;
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, gap, 20, gap),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const _BrandHeader(),
+                      SizedBox(height: gap),
+                      const Expanded(
+                        flex: 5,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: SizedBox(
+                            width: 350,
+                            height: 360,
+                            child: _ItemPreviews(),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: gap),
+                      Expanded(
+                        flex: 4,
+                        child: LayoutBuilder(
+                          builder: (context, copyConstraints) => FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.bottomLeft,
+                            child: SizedBox(
+                              width: copyConstraints.maxWidth,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  LocalizedText(
+                                    'Nešto ste izgubili?\nNešto ste pronašli?',
+                                    'Lost something?\nFound something?',
+                                    style: TextStyle(
+                                      color: context.welcomeText,
+                                      fontSize: compact ? 34 : 42,
+                                      height: 1.02,
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: -1,
+                                      fontFamily: 'Barlow Condensed',
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  LocalizedText(
+                                    'Objavite za minut. Lostly poredi prijave izgubljenih i '
+                                        'pronađenih predmeta i javi vam kad dvije liče '
+                                        'na isti predmet.',
+                                    'Post in a minute. Lostly compares lost and found reports '
+                                        'and lets you know when two may describe the same item.',
+                                    style: TextStyle(
+                                      color: context.welcomeText,
+                                      fontSize: 15,
+                                      height: 1.45,
+                                      fontFamily: 'Barlow',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: gap),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          foregroundColor: Colors.black,
+                          backgroundColor: LostlyColors.signal,
+                          minimumSize: Size.fromHeight(compact ? 48 : 56),
+                        ),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const RegisterScreen(),
+                          ),
+                        ),
+                        child: const LocalizedText(
+                          'Kreiraj račun',
+                          'Create an account',
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: Size.fromHeight(compact ? 48 : 56),
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: context.welcomeText,
+                          side: BorderSide(color: context.welcomeText),
+                        ),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const LoginScreen(),
+                          ),
+                        ),
+                        child: const LocalizedText(
+                          'Već imam račun',
+                          'I already have an account',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                'Objavite za minut. Lostly poredi prijave izgubljenih i '
-                'pronađenih predmeta i javi vam kad dvije liče '
-                'na isti predmet.',
-                style: TextStyle(
-                  color: context.welcomeText,
-                  fontSize: 15,
-                  height: 1.45,
-                  fontFamily: 'Barlow',
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(foregroundColor: Colors.black, backgroundColor: LostlyColors.signal),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const RegisterScreen()),
-                ),
-                child: const LocalizedText(
-                  'Kreiraj račun',
-                  'Create an account',
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: Colors.transparent,
-                  foregroundColor: context.welcomeText,
-                  side: BorderSide(color: context.welcomeText),
-                ),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const LoginScreen()),
-                ),
-                child: const LocalizedText(
-                  'Već imam račun',
-                  'I already have an account',
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -165,10 +216,13 @@ class _ItemPreviews extends StatelessWidget {
                 width: cardWidth,
                 child: Transform.rotate(
                   angle: -0.09,
-                  child: const _ItemCard(
-                    status: 'IZGUBLJENO',
+                  child: _ItemCard(
+                    status: context.tr('IZGUBLJENO', 'LOST'),
                     statusColor: LostlyColors.lost,
-                    itemName: 'Crni kožni novčanik',
+                    itemName: context.tr(
+                      'Crni kožni novčanik',
+                      'Black leather wallet',
+                    ),
                     code: 'IZG-4K7Q',
                     height: 150,
                     itemLines: 1,
@@ -181,10 +235,13 @@ class _ItemPreviews extends StatelessWidget {
                 width: cardWidth,
                 child: Transform.rotate(
                   angle: 0.085,
-                  child: const _ItemCard(
-                    status: 'PRONAĐENO',
+                  child: _ItemCard(
+                    status: context.tr('PRONAĐENO', 'FOUND'),
                     statusColor: LostlyColors.found,
-                    itemName: 'Tamni novčanik,\nsmeđi kaiš',
+                    itemName: context.tr(
+                      'Tamni novčanik,\nsmeđi kaiš',
+                      'Dark wallet,\nbrown strap',
+                    ),
                     code: 'PRN-8M21',
                     height: 160,
                     itemLines: 2,
@@ -195,7 +252,9 @@ class _ItemPreviews extends StatelessWidget {
                 child: IgnorePointer(
                   child: CustomPaint(
                     painter: _MatchConnectorPainter(
-                      color: LostlyColors.graphite,
+                      color: context.isDark
+                          ? LostlyColors.border
+                          : LostlyColors.graphite,
                       cardWidth: cardWidth,
                       secondLeft: secondLeft,
                     ),
@@ -240,6 +299,7 @@ class _ItemCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: LostlyColors.canvas),
         boxShadow: const [
           BoxShadow(
             color: Color(0x1C000000),
@@ -292,7 +352,8 @@ class _ItemCard extends StatelessWidget {
                             ),
                             child: Text(
                               status,
-                              style: const TextStyle(color: Colors.white,
+                              style: const TextStyle(
+                                color: Colors.white,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 0.5,
@@ -351,7 +412,7 @@ class _TicketNotch extends StatelessWidget {
       width: 16,
       height: 16,
       decoration: BoxDecoration(
-        color: LostlyColors.canvas,
+        color: context.welcomeBackground,
         shape: BoxShape.circle,
       ),
     );
@@ -456,8 +517,9 @@ class _MatchPill extends StatelessWidget {
           _LinkedRingsMark(),
           SizedBox(width: 9),
           Expanded(
-            child: Text(
+            child: LocalizedText(
               '87% sličnosti, vjerovatno isti novčanik',
+              '87% match, likely the same wallet',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

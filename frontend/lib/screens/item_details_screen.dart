@@ -33,6 +33,65 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   int page = 0;
   bool busy = false;
 
+  Future<void> _flagReport() async {
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(
+                context.tr('Razlog prijave', 'Report reason'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            for (final (key, bs, en) in const [
+              (
+                'PERSONAL_DATA',
+                'Lični podaci na fotografiji',
+                'Personal data in a photo',
+              ),
+              ('FAKE_REPORT', 'Lažna prijava', 'Fake report'),
+              ('SPAM', 'Spam', 'Spam'),
+              ('WRONG_CATEGORY', 'Pogrešna kategorija', 'Wrong category'),
+              (
+                'INAPPROPRIATE_CONTENT',
+                'Neprimjeren sadržaj',
+                'Inappropriate content',
+              ),
+              ('OTHER', 'Ostalo', 'Other'),
+            ])
+              ListTile(
+                title: LocalizedText(bs, en),
+                onTap: () => Navigator.pop(context, key),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (reason == null || !mounted) return;
+    try {
+      await widget.api.flagReport(widget.report.id, reason);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: LocalizedText(
+              'Prijava je poslana na pregled.',
+              'Report submitted for review.',
+            ),
+          ),
+        );
+      }
+    } on LostlyApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
   Future<void> _manageReport() async {
     try {
       final mine = await widget.api.getMyReports();
@@ -304,6 +363,10 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                                       icon: const Icon(Icons.more_vert),
                                       tooltip: local.moreButtonTooltip,
                                       onSelected: (action) async {
+                                        if (action == 'flag') {
+                                          await _flagReport();
+                                          return;
+                                        }
                                         if (action == 'incident') {
                                           await reportProblem(
                                             context,
@@ -328,6 +391,17 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                                         }
                                       },
                                       itemBuilder: (_) => [
+                                        if (data != null &&
+                                            !r.isClosed &&
+                                            data['isMine'] != true &&
+                                            !widget.fromProfile)
+                                          const PopupMenuItem(
+                                            value: 'flag',
+                                            child: LocalizedText(
+                                              'Prijavi objavu',
+                                              'Flag post',
+                                            ),
+                                          ),
                                         if (data != null && !r.isClosed)
                                           const PopupMenuItem(
                                             value: 'incident',

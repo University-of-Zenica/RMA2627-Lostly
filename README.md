@@ -26,8 +26,13 @@ From `frontend/`, run:
 
 ```powershell
 flutter pub get
-flutter run -d chrome --dart-define=LOSTLY_API_URL=http://localhost:8080/api
+flutter run -d chrome
 ```
 
-For an Android emulator, set `LOSTLY_API_URL` to
-`http://10.0.2.2:8080/api`. The API defaults to `http://localhost:8080/api`.
+The app defaults to the deployed backend at
+`https://lostlybackend.vercel.app/api`. To use a local backend instead, pass
+`--dart-define=LOSTLY_API_URL=http://localhost:8080/api`. For an Android
+emulator with a local backend, use
+`--dart-define=LOSTLY_API_URL=http://10.0.2.2:8080/api`.
+
+For Vercel setup and administrator access, see [the backend README](backend/README.md).

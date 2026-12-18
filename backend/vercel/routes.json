@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "routes": [
+    {
+      "src": "^/$",
+      "dest": "/__lostly?__lostly_path=/api/health"
+    },
+    {
+      "src": "^(/api(?:/.*)?)$",
+      "dest": "/__lostly?__lostly_path=$1"
+    }
+  ]
+}

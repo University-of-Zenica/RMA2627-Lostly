@@ -27,7 +27,7 @@ void main() {
             );
       addTearDown(database.close);
       await database.execute('SET search_path = pg_temp');
-      const versions = {1, 2, 3, 4, 5, 6, 7, 9, 13, 14, 19, 20, 23, 24, 25, 26};
+      const versions = {1, 2, 3, 4, 5, 6, 7, 9, 11, 12, 13, 14, 19, 20, 22, 23, 24, 25, 26, 27};
       final migrations =
           Directory('../database/migrations')
               .listSync()

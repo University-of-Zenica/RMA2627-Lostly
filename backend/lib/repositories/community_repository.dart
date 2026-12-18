@@ -37,7 +37,7 @@ class CommunityRepository {
     final rows = await _database.execute(
       '''SELECT c.id, c.code, c.name, c.category, c.visibility,
         (SELECT COUNT(*) FROM community_members cm WHERE cm.community_id = c.id)::int,
-        (SELECT COUNT(*) FROM item_reports r WHERE r.community_id = c.id AND r.status = 'OPEN')::int,
+        (SELECT COUNT(*) FROM item_reports r JOIN users owner USING(user_id) WHERE r.community_id = c.id AND r.status = 'OPEN' AND NOT owner.suspended)::int,
         (SELECT COUNT(*) $_visibleMatches
           AND c.id IN (lost.community_id, found.community_id))::int,
         active_event.id, active_event.title, active_event.starts_at, active_event.ends_at
@@ -179,7 +179,7 @@ class CommunityRepository {
         admin.name, active.id, active.title, active.location_text, active.latitude::float8,
         active.longitude::float8, active.radius_meters, active.starts_at, active.ends_at,
         (SELECT COUNT(*) FROM community_members cm WHERE cm.community_id = c.id)::int,
-        (SELECT COUNT(*) FROM item_reports r WHERE r.community_id = c.id AND r.status = 'OPEN')::int,
+        (SELECT COUNT(*) FROM item_reports r JOIN users owner USING(user_id) WHERE r.community_id = c.id AND r.status = 'OPEN' AND NOT owner.suspended)::int,
         (SELECT COUNT(*) $_visibleMatches
           AND c.id IN (lost.community_id, found.community_id))::int,
         current_invite.invite_code, current_invite.slug, current_invite.expires_at,
@@ -234,6 +234,7 @@ class CommunityRepository {
       FROM item_reports r JOIN categories c ON c.category_id = r.category_id
       LEFT JOIN groups legacy ON legacy.group_id = r.group_id
       WHERE r.community_id = \$1 AND r.status = 'OPEN'
+        AND NOT EXISTS (SELECT 1 FROM users owner WHERE owner.user_id = r.user_id AND owner.suspended)
         AND (NOT COALESCE(legacy.is_private, false) OR r.user_id = \$2 OR EXISTS (
           SELECT 1 FROM group_members gm WHERE gm.group_id = r.group_id AND gm.user_id = \$2
         ))
@@ -374,7 +375,8 @@ class CommunityRepository {
         COUNT(*) FILTER (WHERE r.type = 'LOST')::int,
         COUNT(*) FILTER (WHERE r.type = 'FOUND')::int
       FROM item_reports r
-      WHERE r.community_event_id = \$1 AND r.status = 'OPEN' ''',
+      WHERE r.community_event_id = \$1 AND r.status = 'OPEN'
+        AND NOT EXISTS (SELECT 1 FROM users owner WHERE owner.user_id = r.user_id AND owner.suspended) ''',
       parameters: [eventId],
     );
     final matchRows = await _database.execute(
@@ -387,6 +389,7 @@ class CommunityRepository {
         location_lat::float8, location_lng::float8
       FROM item_reports
       WHERE community_event_id = \$1 AND status = 'OPEN'
+        AND NOT EXISTS (SELECT 1 FROM users owner WHERE owner.user_id = item_reports.user_id AND owner.suspended)
         AND location_lat IS NOT NULL AND location_lng IS NOT NULL
       ORDER BY created_at DESC LIMIT 100''',
       parameters: [eventId],

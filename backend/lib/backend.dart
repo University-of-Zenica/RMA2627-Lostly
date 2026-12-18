@@ -5,6 +5,8 @@ import 'package:postgres/postgres.dart';
 import 'package:shelf/shelf.dart';
 
 import 'controllers/auth_controller.dart';
+import 'controllers/admin_controller.dart';
+import 'repositories/admin_repository.dart';
 import 'controllers/catalog_controller.dart';
 import 'controllers/chat_controller.dart';
 import 'controllers/community_controller.dart';
@@ -33,6 +35,7 @@ Handler createApiHandler(
   final chatRepository = ChatRepository(database);
   return ApiRoutes(
     healthController: HealthController(),
+    adminController: AdminController(AdminRepository(database)),
     authController: AuthController(
       AuthService(AuthRepository(database), jwtService),
     ),
