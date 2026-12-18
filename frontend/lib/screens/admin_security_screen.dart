@@ -295,15 +295,7 @@ class _AdminIncidentState extends State<_AdminIncident> {
       final author = entry['author'] as String? ?? '';
       final reporter = entry['reporter'] as String? ?? '';
       return Scaffold(
-        appBar: AppBar(
-          title: Text(incidentCode(entry)),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: securityBadge(context, entry),
-            ),
-          ],
-        ),
+        appBar: AppBar(title: Text(incidentCode(entry))),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [
@@ -312,6 +304,7 @@ class _AdminIncidentState extends State<_AdminIncident> {
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                securityBadge(context, entry),
                 incidentBadge(
                   kind.label(context),
                   incidentInk(context),

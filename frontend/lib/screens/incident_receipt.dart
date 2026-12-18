@@ -734,16 +734,18 @@ class _SafetyReportsState extends State<_SafetyReports> {
                             children: [
                               const Icon(Icons.receipt_long_outlined),
                               const SizedBox(width: 8),
-                              Text(
-                                incidentCode(entry),
-                                style: const TextStyle(
-                                  fontFamily: 'Barlow Condensed',
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 18,
-                                  letterSpacing: 1,
+                              Expanded(
+                                child: Text(
+                                  incidentCode(entry),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: 'Barlow Condensed',
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 18,
+                                    letterSpacing: 1,
+                                  ),
                                 ),
                               ),
-                              const Spacer(),
                               TextButton.icon(
                                 onPressed: opening
                                     ? null
@@ -1152,11 +1154,14 @@ class _IncidentPdfState extends State<_IncidentPdf> {
                         ),
                         const SizedBox(width: 12),
                         const Expanded(child: Text('Lostly', style: heading)),
-                        Text(
-                          code,
-                          style: heading.copyWith(
-                            fontSize: 18,
-                            letterSpacing: 1,
+                        Flexible(
+                          child: Text(
+                            code,
+                            overflow: TextOverflow.ellipsis,
+                            style: heading.copyWith(
+                              fontSize: 18,
+                              letterSpacing: 1,
+                            ),
                           ),
                         ),
                       ],

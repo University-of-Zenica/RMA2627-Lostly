@@ -145,6 +145,7 @@ class _AdminReasonDialogState extends State<_AdminReasonDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text(widget.title),
     content: Column(
       mainAxisSize: MainAxisSize.min,

@@ -167,7 +167,8 @@ Future<void> _userReplies(
         'latitude': null,
         'longitude': null,
         'photos': <String>[],
-        'infoRequest': 'Which street exactly?',
+        'infoRequest':
+            'Which street exactly? ${'Please describe the place. ' * 60}',
         'infoReply': reply,
         'infoRepliedAt': null,
       };
@@ -197,6 +198,7 @@ Future<void> _userReplies(
   expect(tester.takeException(), isNull);
   expect(find.textContaining('Which street exactly?'), findsWidgets);
 
+  await tester.scrollUntilVisible(find.text('Reply'), 300);
   await tester.tap(find.text('Reply'));
   await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextField), 'Ferhadija 12');
