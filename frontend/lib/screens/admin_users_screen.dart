@@ -31,7 +31,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
   String? status;
 
   Future<void> reload() async {
-    setState(() => _future = widget.api.adminRequest('GET', '/admin/users'));
+    setState(() {
+      _future = widget.api.adminRequest('GET', '/admin/users');
+    });
     await _future;
   }
 

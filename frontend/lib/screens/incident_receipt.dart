@@ -604,8 +604,9 @@ class _SafetyReportsState extends State<_SafetyReports> {
         if (snapshot.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () =>
-                  setState(() => reports = widget.api.getIncidents()),
+              onPressed: () => setState(() {
+                reports = widget.api.getIncidents();
+              }),
               child: const LocalizedText('Pokušaj ponovo', 'Try again'),
             ),
           );
@@ -621,7 +622,9 @@ class _SafetyReportsState extends State<_SafetyReports> {
             .toList();
         return RefreshIndicator(
           onRefresh: () async {
-            setState(() => reports = widget.api.getIncidents());
+            setState(() {
+              reports = widget.api.getIncidents();
+            });
             await reports;
           },
           child: ListView(

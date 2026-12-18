@@ -39,12 +39,12 @@ class _AdminReportState extends State<_AdminReport> {
         if (snapshot.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(
-                () => report = widget.api.adminRequest(
+              onPressed: () => setState(() {
+                report = widget.api.adminRequest(
                   'GET',
                   '/admin/reports/${widget.id}',
-                ),
-              ),
+                );
+              }),
               child: const LocalizedText('Pokušaj ponovo', 'Try again'),
             ),
           );

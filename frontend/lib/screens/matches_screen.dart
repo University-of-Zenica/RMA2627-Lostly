@@ -935,12 +935,12 @@ class _FoundReportsScreenState extends State<_FoundReportsScreen> {
         if (snapshot.hasError) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(
-                () => _reports = widget.api.getReports(
+              onPressed: () => setState(() {
+                _reports = widget.api.getReports(
                   status: 'FOUND',
                   category: widget.category,
-                ),
-              ),
+                );
+              }),
               child: const LocalizedText(
                 'Pretraga nije dostupna. Pokušaj ponovo.',
                 'Search is unavailable. Try again.',

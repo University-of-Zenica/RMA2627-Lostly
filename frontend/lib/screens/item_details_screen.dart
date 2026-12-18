@@ -582,9 +582,9 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                     ),
                     if (state.hasError)
                       TextButton.icon(
-                        onPressed: () => setState(
-                          () => details = widget.api.getReportDetails(r.id),
-                        ),
+                        onPressed: () => setState(() {
+                          details = widget.api.getReportDetails(r.id);
+                        }),
                         icon: const Icon(Icons.refresh),
                         label: const LocalizedText(
                           'Ponovo učitaj detalje',

@@ -28,7 +28,9 @@ class _AdminSecurityScreenState extends State<AdminSecurityScreen> {
   }
 
   Future<void> refresh() async {
-    setState(() => incidents = load());
+    setState(() {
+      incidents = load();
+    });
     await incidents;
     if (mounted) widget.onChanged?.call();
   }
@@ -276,7 +278,9 @@ class _AdminIncidentState extends State<_AdminIncident> {
           body: Center(
             child: snapshot.hasError
                 ? TextButton(
-                    onPressed: () => setState(() => incident = load()),
+                    onPressed: () => setState(() {
+                      incident = load();
+                    }),
                     child: const LocalizedText('Pokušaj ponovo', 'Try again'),
                   )
                 : const CircularProgressIndicator(),

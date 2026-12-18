@@ -111,7 +111,7 @@ class IncidentRepository {
       'FROM item_reports r WHERE r.report_id = \$1 AND r.user_id = \$2 '
       'AND r.status = \'OPEN\' AND NOT EXISTS ('
       'SELECT 1 FROM incidents i WHERE i.report_id = r.report_id '
-      'AND i.user_id = \$2 AND i.type = \'POTENTIAL_THEFT\' AND i.status = \'OPEN\') '
+      'AND i.user_id = \$2 AND i.type = \'POTENTIAL_THEFT\' AND i.status IN (\'OPEN\', \'NEEDS_INFO\', \'IN_REVIEW\')) '
       'RETURNING incident_id',
       parameters: [reportId, userId],
     );

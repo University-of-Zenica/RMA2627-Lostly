@@ -46,9 +46,9 @@ class _AdminModerationScreenState extends State<AdminModerationScreen> {
   String? reason;
 
   Future<void> reload() async {
-    setState(
-      () => _future = widget.api.adminRequest('GET', '/admin/moderation'),
-    );
+    setState(() {
+      _future = widget.api.adminRequest('GET', '/admin/moderation');
+    });
     await _future;
     if (mounted) widget.onChanged?.call();
   }

@@ -101,9 +101,9 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
         if (snapshot.hasError || !snapshot.hasData) {
           return Center(
             child: TextButton(
-              onPressed: () => setState(
-                () => _details = widget.api.getMatchDetails(widget.matchId),
-              ),
+              onPressed: () => setState(() {
+                _details = widget.api.getMatchDetails(widget.matchId);
+              }),
               child: const LocalizedText(
                 'Detalji nisu učitani. Pokušaj ponovo.',
                 'Could not load match details. Try again.',
