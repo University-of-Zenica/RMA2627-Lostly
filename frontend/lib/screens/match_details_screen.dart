@@ -133,24 +133,22 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
                   children: [
                     Row(
                       children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _busy ? null : _openChat,
-                            icon: const Icon(Icons.chat_bubble_outline),
-                            label: const LocalizedText('Poruka', 'Message'),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(50),
-                              foregroundColor: context.panelText,
-                              side: BorderSide(color: context.panelOutline),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
+                        // Sized to its label, so it never wraps.
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : _openChat,
+                          icon: const Icon(Icons.chat_bubble_outline),
+                          label: const LocalizedText('Poruka', 'Message'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 50),
+                            foregroundColor: context.panelText,
+                            side: BorderSide(color: context.panelOutline),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          flex: 2,
                           child: FilledButton(
                             onPressed: _busy
                                 ? null
@@ -228,7 +226,7 @@ class _MatchConnection extends StatelessWidget {
           Positioned(
             left: 0,
             top: 8,
-            width: constraints.maxWidth * .64,
+            width: math.min(constraints.maxWidth * .64, 360),
             child: _ConnectionItem(report: match.lostItem, found: false),
           ),
           Positioned(
@@ -239,7 +237,7 @@ class _MatchConnection extends StatelessWidget {
           Positioned(
             right: 0,
             bottom: 8,
-            width: constraints.maxWidth * .64,
+            width: math.min(constraints.maxWidth * .64, 360),
             child: _ConnectionItem(report: match.foundItem, found: true),
           ),
         ],

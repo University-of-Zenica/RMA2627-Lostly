@@ -1,11 +1,11 @@
 {
-    "name": "rma",
-    "short_name": "rma",
+    "name": "Lostly",
+    "short_name": "Lostly",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#17191B",
+    "theme_color": "#17191B",
+    "description": "Lostly: izgubljeno i pronađeno.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
