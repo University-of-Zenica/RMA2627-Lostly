@@ -26,12 +26,12 @@ void main() {
     final published = Completer<void>();
     final feedQueries = <Uri>[];
     var summaries = 0;
-    var locationRequests = 0;
+    var locationLookups = 0;
     final api = LostlyApiService(
       localStateStorage: MemoryLocalStateStorage(),
       deviceLocation: ({required allowed, requestPermission = false}) async {
         expect(allowed, isTrue);
-        if (requestPermission) locationRequests++;
+        locationLookups++;
         return const LatLng(43.85, 18.42);
       },
       client: MockClient((request) async {
@@ -182,7 +182,8 @@ void main() {
     expect(publications.single['location'], 'Baščaršija');
     expect(publications.single['latitude'], closeTo(43.85, .00001));
     expect(publications.single['longitude'], closeTo(18.42, .00001));
-    expect(locationRequests, 1);
+    // The form reuses the position it found on opening.
+    expect(locationLookups, 1);
     expect(find.widgetWithText(TextButton, 'Back to home'), findsOneWidget);
     expect(find.byIcon(Icons.home_outlined), findsNothing);
     await tester.ensureVisible(find.text('Back to home'));

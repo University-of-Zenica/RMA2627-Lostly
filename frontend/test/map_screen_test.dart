@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:lostly/app/language.dart';
+import 'package:lostly/models/lostly_settings.dart';
 import 'package:lostly/models/lostly_user.dart';
 import 'package:lostly/screens/home_screen.dart';
 import 'package:lostly/screens/item_details_screen.dart';
@@ -16,6 +17,28 @@ import 'package:lostly/services/lostly_api_service.dart';
 import 'support/memory_local_state_storage.dart';
 
 void main() {
+  test('Location allowed once is reused without new lookups', () async {
+    final calls = <(bool, bool)>[];
+    const next = LatLng(44.54, 18.67);
+    final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
+      deviceLocation: ({required allowed, requestPermission = false}) async {
+        calls.add((allowed, requestPermission));
+        return next;
+      },
+    );
+    api.preferences.value = const LostlySettings(locationMode: 'never');
+
+    expect(await api.locate(), isNull);
+    expect(calls, isEmpty);
+
+    expect(await api.locate(requestPermission: true), next);
+    expect(api.searchLocation, next);
+    // Taps within a minute reuse the position without a new lookup.
+    expect(await api.locate(requestPermission: true), next);
+    expect(calls, hasLength(1));
+  });
+
   testWidgets('Home fits distant coordinate pins and opens shared reports', (
     tester,
   ) async {

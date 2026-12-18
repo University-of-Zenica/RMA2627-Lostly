@@ -363,6 +363,10 @@ class LostlyApiService {
   String? _accessToken;
   (LatLng, DateTime)? _recentLocation;
   (LatLng, DateTime)? _manualLocation;
+
+  /// The user allowed location for this session (for example "Allow this
+  /// time" in the browser) without turning it on in the settings.
+  bool _locationAllowedThisSession = false;
   final preferences = ValueNotifier(const LostlySettings());
   final signedIn = ValueNotifier(false);
 
@@ -372,26 +376,40 @@ class LostlyApiService {
         DateTime.now().difference(manual.$2) < const Duration(minutes: 30)) {
       return manual.$1;
     }
+    return preferences.value.locationMode == 'while_using' ||
+            _locationAllowedThisSession
+        ? _deviceLocationWithin(const Duration(minutes: 30))
+        : null;
+  }
+
+  LatLng? _deviceLocationWithin(Duration age) {
     final recent = _recentLocation;
-    return preferences.value.locationMode == 'while_using' &&
-            recent != null &&
-            DateTime.now().difference(recent.$2) < const Duration(minutes: 30)
+    return recent != null && DateTime.now().difference(recent.$2) < age
         ? recent.$1
         : null;
   }
 
   Future<LatLng?> locate({bool requestPermission = false}) async {
     final token = _accessToken;
-    final allowed =
-        preferences.value.locationMode == 'while_using' || requestPermission;
+    bool allowed() =>
+        preferences.value.locationMode == 'while_using' ||
+        requestPermission ||
+        _locationAllowedThisSession;
+    if (!allowed()) return null;
+    // A position from the last minute is good enough and needs no lookup.
+    final cached = _deviceLocationWithin(const Duration(minutes: 1));
+    if (cached != null) return cached;
     final point = await deviceLocation(
-      allowed: allowed,
-      requestPermission: requestPermission,
+      allowed: true,
+      requestPermission: requestPermission || _locationAllowedThisSession,
     );
-    if (token != _accessToken || !allowed) {
-      return null;
+    if (token != _accessToken || !allowed()) return null;
+    if (point == null) {
+      // A slow or failed lookup is not a refusal: keep the last position.
+      return _deviceLocationWithin(const Duration(minutes: 30));
     }
-    if (point != null) _recentLocation = (point, DateTime.now());
+    _recentLocation = (point, DateTime.now());
+    if (requestPermission) _locationAllowedThisSession = true;
     return point;
   }
 
@@ -489,7 +507,10 @@ class LostlyApiService {
       json['settings'] as Map<String, dynamic>,
     );
     if (token == _accessToken) {
-      if (saved.locationMode == 'never') _recentLocation = null;
+      if (saved.locationMode == 'never') {
+        _recentLocation = null;
+        _locationAllowedThisSession = false;
+      }
       preferences.value = saved;
     }
     return saved;
@@ -1022,6 +1043,7 @@ class LostlyApiService {
     _accessToken = null;
     _recentLocation = null;
     _manualLocation = null;
+    _locationAllowedThisSession = false;
     signedIn.value = false;
     preferences.value = const LostlySettings();
     await _authStorage.clear();

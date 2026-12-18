@@ -59,6 +59,7 @@ class _MapScreenState extends State<MapScreen> {
   final _map = MapController();
   bool _detailedMap = false;
   int _loadVersion = 0;
+  bool _locating = false;
 
   LostlyApiService get api => widget.api;
   LostlyUser get user => widget.user;
@@ -81,6 +82,18 @@ class _MapScreenState extends State<MapScreen> {
   }
 
   Future<void> _locate({bool requestPermission = false}) async {
+    // Repeated taps while a position is being read would start more
+    // lookups and permission prompts.
+    if (_locating) return;
+    _locating = true;
+    try {
+      await _findLocation(requestPermission: requestPermission);
+    } finally {
+      _locating = false;
+    }
+  }
+
+  Future<void> _findLocation({required bool requestPermission}) async {
     final previous = api.searchLocation;
     final point = await api.locate(requestPermission: requestPermission);
     if (!mounted) return;
