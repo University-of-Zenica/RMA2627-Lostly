@@ -4,9 +4,33 @@ import '../repositories/notification_repository.dart';
 import 'controller_helpers.dart';
 
 class NotificationController {
-  NotificationController(this._repository);
+  NotificationController(this._repository, {this.pushEnabled = false});
 
   final NotificationRepository _repository;
+  final bool pushEnabled;
+
+  Future<Response> registerPushToken(Request request) =>
+      _updatePushToken(request, register: true);
+
+  Future<Response> removePushToken(Request request) =>
+      _updatePushToken(request, register: false);
+
+  Future<Response> _updatePushToken(
+    Request request, {
+    required bool register,
+  }) async {
+    final token = stringValue((await requestBody(request))?['token']);
+    if (token == null || token.length > 4096 || token.contains(RegExp(r'\s'))) {
+      return jsonResponse(422, {'message': 'Token nije ispravan.'});
+    }
+    if (register) {
+      if (!pushEnabled) return jsonResponse(200, {'enabled': false});
+      await _repository.registerPushToken(userIdOf(request), token);
+    } else {
+      await _repository.removePushToken(userIdOf(request), token);
+    }
+    return jsonResponse(200, {'enabled': pushEnabled});
+  }
 
   Future<Response> list(Request request) async {
     final userId = userIdOf(request);

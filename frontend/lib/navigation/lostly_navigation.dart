@@ -72,6 +72,7 @@ class _LostlyNavigationState extends State<LostlyNavigation> {
       if (!mounted) return;
       if (_unread != null &&
           unread > _unread! &&
+          !widget.apiService.pushNotificationsActive &&
           widget.apiService.preferences.value.notifyMessages) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(

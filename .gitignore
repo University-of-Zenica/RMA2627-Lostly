@@ -54,6 +54,7 @@ build/
 **/android/.gradle/
 **/android/captures/
 **/android/local.properties
+**/android/app/google-services.json
 **/android/key.properties
 **/android/.cxx/
 **/android/app/debug/

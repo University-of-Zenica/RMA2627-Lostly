@@ -1,5 +1,6 @@
 {
   "version": 3,
+  "crons": [{"path": "/api/push/cron", "schedule": "0 7 * * *"}],
   "routes": [
     {
       "src": "^/$",

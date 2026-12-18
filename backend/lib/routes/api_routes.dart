@@ -119,6 +119,8 @@ class ApiRoutes {
       ..get('/api/users/me/summary', report.summary)
       ..get('/api/users/me/notifications', notifications.list)
       ..patch('/api/users/me/notifications', notifications.markRead)
+      ..post('/api/users/me/push-token', notifications.registerPushToken)
+      ..delete('/api/users/me/push-token', notifications.removePushToken)
       ..get('/api/users/me/settings', settings.get)
       ..get('/api/reports/<reportId>/matches', report.matches)
       ..patch('/api/users/me', auth.updateProfile)

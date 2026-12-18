@@ -519,11 +519,53 @@ class LostlyApiService {
     return saved;
   }
 
-  Future<void> logout() => _clearSession();
+  String? _pushToken;
+  Future<void>? _pushRegistration;
+  bool _loggingOut = false;
+  bool pushNotificationsActive = false;
+
+  Future<void> registerPushToken(String token) async {
+    if (!signedIn.value || _loggingOut) return;
+    _pushToken = token;
+    final registration = _request(
+      'POST',
+      '/users/me/push-token',
+      body: {'token': token},
+    );
+    _pushRegistration = registration;
+    final result = await registration;
+    if (signedIn.value && !_loggingOut) {
+      pushNotificationsActive = result['enabled'] == true;
+    }
+  }
+
+  Future<void> logout() async {
+    _loggingOut = true;
+    try {
+      await _pushRegistration;
+    } on LostlyApiException {
+      // Still attempt to remove the token if registration failed.
+    }
+    try {
+      final token = _pushToken;
+      if (token != null && signedIn.value) {
+        await _request(
+          'DELETE',
+          '/users/me/push-token',
+          body: {'token': token},
+        );
+      }
+    } on LostlyApiException {
+      // Push delivery must not prevent signing out.
+    } finally {
+      await _clearSession();
+      _loggingOut = false;
+    }
+  }
 
   Future<void> deleteAccount(String password) async {
     await _request('DELETE', '/users/me', body: {'password': password});
-    await logout();
+    await _clearSession();
   }
 
   Future<List<LostlyNotification>> getNotifications() async {
@@ -1044,6 +1086,9 @@ class LostlyApiService {
 
   Future<void> _clearSession() async {
     _accessToken = null;
+    _pushToken = null;
+    _pushRegistration = null;
+    pushNotificationsActive = false;
     _recentLocation = null;
     _manualLocation = null;
     _locationAllowedThisSession = false;

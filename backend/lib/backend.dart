@@ -1,11 +1,14 @@
 export 'config/database_connection.dart';
 export 'middleware/cors_middleware.dart';
 export 'middleware/security_middleware.dart';
+export 'repositories/notification_repository.dart';
+export 'services/push_service.dart';
 
 import 'package:postgres/postgres.dart';
 import 'package:shelf/shelf.dart';
 
 import 'controllers/auth_controller.dart';
+import 'config/database_connection.dart';
 import 'controllers/admin_controller.dart';
 import 'repositories/admin_repository.dart';
 import 'controllers/catalog_controller.dart';
@@ -30,11 +33,20 @@ import 'routes/api_routes.dart';
 import 'services/auth_service.dart';
 import 'services/jwt_service.dart';
 import 'services/media_storage.dart';
+import 'services/push_service.dart';
 
 Handler createApiHandler(
   Connection database, {
   required JwtService jwtService,
+  PushService? pushService,
 }) {
+  final notifications = NotificationRepository(database);
+  final pushes =
+      pushService ??
+      PushService(
+        notifications,
+        environmentValue('FCM_SERVICE_ACCOUNT_JSON', ''),
+      );
   final chatRepository = ChatRepository(database);
   final routes = ApiRoutes(
     healthController: HealthController(),
@@ -49,7 +61,8 @@ Handler createApiHandler(
     ),
     matchController: MatchController(MatchRepository(database), chatRepository),
     notificationController: NotificationController(
-      NotificationRepository(database),
+      notifications,
+      pushEnabled: pushes.enabled,
     ),
     userSettingsController: UserSettingsController(
       UserSettingsRepository(database),
@@ -58,7 +71,20 @@ Handler createApiHandler(
     communityController: CommunityController(CommunityRepository(database)),
     jwtService: jwtService,
   );
+  final handler = routes.handler;
   return const Pipeline()
       .addMiddleware(securityMiddleware())
-      .addHandler(routes.handler);
+      .addMiddleware(pushes.middleware)
+      .addHandler((request) async {
+        if (request.method == 'GET' && request.url.path == 'api/push/cron') {
+          final secret = environmentValue('CRON_SECRET', '');
+          if (secret.isEmpty ||
+              request.headers['authorization'] != 'Bearer $secret') {
+            return Response.forbidden('Forbidden');
+          }
+          await pushes.dispatch();
+          return Response.ok('OK');
+        }
+        return handler(request);
+      });
 }
