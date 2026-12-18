@@ -486,7 +486,7 @@ class ReportRepository {
     final result = await _database.execute(
       'SELECT m.match_id, m.similarity_score::double precision, candidate.title, '
       'candidate.location_name, candidate_user.name, m.status, '
-      'pickup.status, requester.name '
+      'pickup.status, requester.name, pickup.message '
       'FROM matches m '
       'JOIN item_reports owned ON owned.report_id IN '
       '(m.lost_report_id, m.found_report_id) '
@@ -520,6 +520,7 @@ class ReportRepository {
         'status': row[5],
         'requestStatus': row[6],
         'requester': row[7],
+        'requestMessage': row[8],
       };
     }).toList();
   }
@@ -623,7 +624,10 @@ class ReportRepository {
         (SELECT COUNT(*) FROM item_reports f WHERE f.user_id = r.user_id AND f.type = 'FOUND'
          AND (f.closed_reason = 'RETURNED_THROUGH_LOSTLY' OR EXISTS (
            SELECT 1 FROM matches m JOIN pickup_requests p USING(match_id)
-           JOIN return_confirmations c USING(request_id) WHERE m.found_report_id = f.report_id)))
+           JOIN return_confirmations c USING(request_id) WHERE m.found_report_id = f.report_id))),
+        (SELECT p.status FROM matches m JOIN pickup_requests p USING(match_id)
+         WHERE m.found_report_id = r.report_id AND p.user_id = \$2
+         ORDER BY p.created_at DESC LIMIT 1)
       FROM item_reports r JOIN users u USING(user_id) LEFT JOIN groups g ON g.group_id=r.group_id
       LEFT JOIN communities community_visibility ON community_visibility.id = r.community_id
       WHERE r.report_id = \$1 AND NOT u.suspended
@@ -649,6 +653,7 @@ class ReportRepository {
       ],
       'matchId': row[5]?.toString(),
       'returned': row[6],
+      'requestStatus': row[7],
     };
   }
 
@@ -672,10 +677,42 @@ class ReportRepository {
           SELECT 1 FROM group_members gm WHERE gm.group_id = g.group_id AND gm.user_id = mine.user_id))
         AND ${communityVisible('found_community', 'found', 'mine.user_id')}
         AND ${communityVisible('mine_community', 'mine', 'mine.user_id')}
-      ON CONFLICT (match_id) DO UPDATE SET match_id = EXCLUDED.match_id
+      ON CONFLICT (match_id) DO UPDATE
+        SET message = EXCLUDED.message, status = 'PENDING', created_at = NOW()
         WHERE pickup_requests.user_id = EXCLUDED.user_id
+          AND pickup_requests.status <> 'ACCEPTED'
       RETURNING request_id''',
       parameters: [id, matchId, userId, message],
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// The finder accepts or declines a pending request for their found item.
+  /// Accepting one request declines the other pending ones for that item.
+  Future<bool> answerPickup(
+    String id,
+    String matchId,
+    String userId, {
+    required bool accept,
+  }) async {
+    final rows = await _database.execute(
+      '''WITH answered AS (
+        UPDATE pickup_requests p
+        SET status = CASE WHEN \$4::boolean THEN 'ACCEPTED' ELSE 'REJECTED' END
+        FROM matches m JOIN item_reports found ON found.report_id = m.found_report_id
+        WHERE p.match_id = m.match_id AND m.match_id = \$2
+          AND found.report_id = \$1 AND found.user_id = \$3
+          AND found.status = 'OPEN' AND p.status = 'PENDING'
+        RETURNING p.request_id
+      ), others AS (
+        UPDATE pickup_requests p SET status = 'REJECTED'
+        FROM matches m
+        WHERE \$4::boolean AND EXISTS (SELECT 1 FROM answered)
+          AND p.match_id = m.match_id AND m.found_report_id = \$1
+          AND m.match_id <> \$2 AND p.status = 'PENDING'
+      )
+      SELECT request_id FROM answered''',
+      parameters: [id, matchId, userId, accept],
     );
     return rows.isNotEmpty;
   }

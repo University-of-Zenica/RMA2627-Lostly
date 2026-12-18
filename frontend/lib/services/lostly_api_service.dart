@@ -273,6 +273,7 @@ class ReportMatch {
     required this.status,
     required this.requestStatus,
     required this.requester,
+    this.requestMessage,
   });
 
   final String id;
@@ -283,6 +284,7 @@ class ReportMatch {
   final String status;
   final String? requestStatus;
   final String? requester;
+  final String? requestMessage;
 
   factory ReportMatch.fromJson(Map<String, dynamic> json) => ReportMatch(
     id: json['id'] as String,
@@ -293,6 +295,7 @@ class ReportMatch {
     status: json['status'] as String,
     requestStatus: json['requestStatus'] as String?,
     requester: json['requester'] as String?,
+    requestMessage: json['requestMessage'] as String?,
   );
 }
 
@@ -1070,4 +1073,11 @@ class LostlyApiService {
       body: {'matchId': match, 'message': message},
     );
   }
+
+  Future<void> answerPickup(String id, String match, {required bool accept}) =>
+      _request(
+        'POST',
+        '/reports/$id/pickup/answer',
+        body: {'matchId': match, 'accept': accept},
+      );
 }

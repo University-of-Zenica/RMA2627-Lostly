@@ -358,4 +358,24 @@ class ReportController {
         ? jsonResponse(200, {'sent': true})
         : jsonResponse(409, {'message': 'Zahtjev nije dostupan.'});
   }
+
+  Future<Response> answerPickup(Request request, String id) async {
+    final body = await requestBody(request);
+    final match = body?['matchId'];
+    final accept = body?['accept'];
+    if (!isUuid(id) || !isUuid(match) || accept is! bool) {
+      return jsonResponse(422, {'message': 'Provjerite odgovor na zahtjev.'});
+    }
+    final ok = await _repository.answerPickup(
+      id,
+      match as String,
+      userIdOf(request),
+      accept: accept,
+    );
+    return ok
+        ? jsonResponse(200, {'answered': true})
+        : jsonResponse(409, {
+            'message': 'Zahtjev je već obrađen. Osvježite prijavu.',
+          });
+  }
 }

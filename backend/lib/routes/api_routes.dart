@@ -139,7 +139,8 @@ class ApiRoutes {
       ..get('/api/messages/<id>/image', chat.image)
       ..get('/api/conversations/unread', chat.unread)
       ..get('/api/reports/<reportId>', report.details)
-      ..post('/api/reports/<id>/pickup', report.pickup);
+      ..post('/api/reports/<id>/pickup', report.pickup)
+      ..post('/api/reports/<id>/pickup/answer', report.answerPickup);
     return router;
   }
 }

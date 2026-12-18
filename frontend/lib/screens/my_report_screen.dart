@@ -132,13 +132,40 @@ class _MyReportScreenState extends State<MyReportScreen> {
     }
   }
 
+  Future<void> _answer(ReportMatch match, bool accept) async {
+    Navigator.pop(context);
+    try {
+      await widget.apiService.answerPickup(
+        _report.id,
+        match.id,
+        accept: accept,
+      );
+      if (!mounted) return;
+      _retryMatches();
+      context.showMessage(
+        accept
+            ? context.tr(
+                'Zahtjev prihvaćen. Dogovorite preuzimanje.',
+                'Request accepted. Arrange the pickup.',
+              )
+            : context.tr('Zahtjev odbijen.', 'Request declined.'),
+      );
+      if (accept) await _openChat(match);
+    } on LostlyApiException catch (error) {
+      if (mounted) context.showMessage(error.message);
+    }
+  }
+
   void _showMatches(List<ReportMatch> matches) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) =>
-          _ReportMatchesSheet(matches: matches, onMessage: _openChat),
+      builder: (_) => _ReportMatchesSheet(
+        matches: matches,
+        onMessage: _openChat,
+        onAnswer: _report.isFound && !_report.isClosed ? _answer : null,
+      ),
     );
   }
 
@@ -271,9 +298,14 @@ class _MyReportScreenState extends State<MyReportScreen> {
                       );
                     }
                     final best = matches.first;
-                    final requested = matches
-                        .where((match) => match.requestStatus != null)
-                        .firstOrNull;
+                    final requests = [
+                      for (final match in matches)
+                        if (match.requestStatus != null) match,
+                    ];
+                    final requested = requests.firstOrNull;
+                    final awaitsMe =
+                        _report.isFound &&
+                        requests.any((r) => r.requestStatus == 'PENDING');
                     return Column(
                       children: [
                         _TimelineStep(
@@ -297,15 +329,24 @@ class _MyReportScreenState extends State<MyReportScreen> {
                         if (requested != null)
                           _TimelineStep(
                             icon: Icons.check,
-                            title:
-                                '${_requestLabel(context, requested.requestStatus!)} · ${requested.reporter}',
-                            subtitle: _pickupStatus(
-                              context,
-                              requested.requestStatus,
-                            ),
+                            title: awaitsMe
+                                ? context.tr(
+                                    'Zahtjevi za preuzimanje: ${requests.length}',
+                                    'Pickup requests: ${requests.length}',
+                                  )
+                                : '${_requestLabel(context, requested.requestStatus!)} · ${requested.reporter}',
+                            subtitle: awaitsMe
+                                ? context.tr(
+                                    'Dodirnite da odgovorite',
+                                    'Tap to answer',
+                                  )
+                                : _pickupStatus(
+                                    context,
+                                    requested.requestStatus,
+                                  ),
                             current: !_report.isClosed,
                             complete: _report.isClosed,
-                            onTap: () => _showMatches([requested]),
+                            onTap: () => _showMatches(requests),
                           ),
                         _pickupStep(),
                       ],
@@ -629,10 +670,15 @@ class _TimelineStep extends StatelessWidget {
 }
 
 class _ReportMatchesSheet extends StatelessWidget {
-  const _ReportMatchesSheet({required this.matches, required this.onMessage});
+  const _ReportMatchesSheet({
+    required this.matches,
+    required this.onMessage,
+    this.onAnswer,
+  });
 
   final List<ReportMatch> matches;
   final ValueChanged<ReportMatch> onMessage;
+  final void Function(ReportMatch match, bool accept)? onAnswer;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -671,10 +717,17 @@ class _ReportMatchesSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               itemCount: matches.length,
               separatorBuilder: (_, _) => const SizedBox(height: 10),
-              itemBuilder: (context, index) => _ReportMatchTile(
-                match: matches[index],
-                onMessage: () => onMessage(matches[index]),
-              ),
+              itemBuilder: (context, index) {
+                final match = matches[index];
+                final answer = onAnswer;
+                return _ReportMatchTile(
+                  match: match,
+                  onMessage: () => onMessage(match),
+                  onAnswer: answer == null || match.requestStatus != 'PENDING'
+                      ? null
+                      : (accept) => answer(match, accept),
+                );
+              },
             ),
           ),
         ],
@@ -684,10 +737,17 @@ class _ReportMatchesSheet extends StatelessWidget {
 }
 
 class _ReportMatchTile extends StatelessWidget {
-  const _ReportMatchTile({required this.match, required this.onMessage});
+  const _ReportMatchTile({
+    required this.match,
+    required this.onMessage,
+    this.onAnswer,
+  });
 
   final ReportMatch match;
   final VoidCallback onMessage;
+
+  /// Set when the match has a pending request the viewer can answer.
+  final ValueChanged<bool>? onAnswer;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -696,43 +756,87 @@ class _ReportMatchTile extends StatelessWidget {
       color: Theme.of(context).colorScheme.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(18),
     ),
-    child: Row(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.link, size: 26),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        _matchRow(context),
+        if (match.requestStatus case final status?) ...[
+          const SizedBox(height: 10),
+          Text(
+            onAnswer == null
+                ? _pickupStatus(context, status)
+                : context.tr(
+                    '${match.reporter} traži predmet:',
+                    '${match.reporter} is asking for the item:',
+                  ),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          if (match.requestMessage?.isNotEmpty == true)
+            Text(
+              '„${match.requestMessage}“',
+              style: TextStyle(color: context.panelMuted),
+            ),
+        ],
+        if (onAnswer case final answer?) ...[
+          const SizedBox(height: 10),
+          Row(
             children: [
-              Text(
-                match.title,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => answer(false),
+                  child: const LocalizedText('Odbij', 'Decline'),
+                ),
               ),
-              Text(
-                [
-                  match.reporter,
-                  if (match.location?.isNotEmpty == true) match.location!,
-                ].join(' · '),
-                style: TextStyle(color: context.panelMuted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => answer(true),
+                  child: const LocalizedText('Prihvati', 'Accept'),
+                ),
               ),
             ],
           ),
-        ),
-        if (match.score != null)
-          Text(
-            '${(match.score! * 100).round()}%',
-            style: const TextStyle(
-              color: LostlyColors.found,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-        IconButton(
-          tooltip: 'Poruka',
-          onPressed: onMessage,
-          icon: const Icon(Icons.chat_bubble_outline),
-        ),
+        ],
       ],
     ),
+  );
+
+  Widget _matchRow(BuildContext context) => Row(
+    children: [
+      const Icon(Icons.link, size: 26),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              match.title,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            Text(
+              [
+                match.reporter,
+                if (match.location?.isNotEmpty == true) match.location!,
+              ].join(' · '),
+              style: TextStyle(color: context.panelMuted),
+            ),
+          ],
+        ),
+      ),
+      if (match.score != null)
+        Text(
+          '${(match.score! * 100).round()}%',
+          style: const TextStyle(
+            color: LostlyColors.found,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      IconButton(
+        tooltip: 'Poruka',
+        onPressed: onMessage,
+        icon: const Icon(Icons.chat_bubble_outline),
+      ),
+    ],
   );
 }
 

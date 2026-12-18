@@ -34,6 +34,9 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
   int page = 0;
   bool busy = false;
 
+  /// Set after this screen sends a request, before details are reloaded.
+  bool sentRequest = false;
+
   Future<void> _flagReport() async {
     final reason = await showModalBottomSheet<String>(
       context: context,
@@ -154,6 +157,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
     try {
       await widget.api.requestPickup(widget.report.id, match, message);
       if (mounted) {
+        setState(() => sentRequest = true);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: LocalizedText('Zahtjev poslan.', 'Request sent.'),
@@ -254,6 +258,9 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
             (data?['photos'] as List?)?.cast<String>() ??
             [if (r.photoUrl != null) r.photoUrl!];
         final match = data?['matchId'] as String?;
+        final request = sentRequest
+            ? 'PENDING'
+            : data?['requestStatus'] as String?;
         return Scaffold(
           backgroundColor: context.pageCanvas,
           body: ListView(
@@ -623,17 +630,32 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                         Expanded(
                           flex: 2,
                           child: ElevatedButton(
-                            onPressed: data == null || busy
+                            onPressed:
+                                data == null ||
+                                    busy ||
+                                    (r.isFound && request == 'PENDING')
                                 ? null
+                                : r.isFound && request == 'ACCEPTED'
+                                ? () => contact(match)
                                 : () => claim(match),
-                            child: Text(
-                              r.isFound
-                                  ? context.tr('Ovo je moje', 'This is mine')
-                                  : context.tr(
-                                      'Pronašao/la sam',
-                                      'I found this',
-                                    ),
-                            ),
+                            child: Text(switch ((r.isFound, request)) {
+                              (true, 'PENDING') => context.tr(
+                                'Zahtjev poslan',
+                                'Request sent',
+                              ),
+                              (true, 'ACCEPTED') => context.tr(
+                                'Dogovori preuzimanje',
+                                'Arrange pickup',
+                              ),
+                              (true, _) => context.tr(
+                                'Ovo je moje',
+                                'This is mine',
+                              ),
+                              _ => context.tr(
+                                'Pronašao/la sam',
+                                'I found this',
+                              ),
+                            }),
                           ),
                         ),
                       ],
