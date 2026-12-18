@@ -156,7 +156,21 @@ class _MyReportScreenState extends State<MyReportScreen> {
     }
   }
 
+  /// The owner reviews a possible match and can ask the finder for it.
+  Future<void> _openMatch(ReportMatch match) async {
+    Navigator.pop(context);
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            MatchDetailsScreen(api: widget.apiService, matchId: match.id),
+      ),
+    );
+    if (mounted) _retryMatches();
+  }
+
   void _showMatches(List<ReportMatch> matches) {
+    final open = !_report.isClosed;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -164,7 +178,8 @@ class _MyReportScreenState extends State<MyReportScreen> {
       builder: (_) => _ReportMatchesSheet(
         matches: matches,
         onMessage: _openChat,
-        onAnswer: _report.isFound && !_report.isClosed ? _answer : null,
+        onAnswer: open && _report.isFound ? _answer : null,
+        onClaim: open && !_report.isFound ? _openMatch : null,
       ),
     );
   }
@@ -674,11 +689,15 @@ class _ReportMatchesSheet extends StatelessWidget {
     required this.matches,
     required this.onMessage,
     this.onAnswer,
+    this.onClaim,
   });
 
   final List<ReportMatch> matches;
   final ValueChanged<ReportMatch> onMessage;
   final void Function(ReportMatch match, bool accept)? onAnswer;
+
+  /// Set for the owner of a lost report, to ask for a found item.
+  final ValueChanged<ReportMatch>? onClaim;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -720,12 +739,16 @@ class _ReportMatchesSheet extends StatelessWidget {
               itemBuilder: (context, index) {
                 final match = matches[index];
                 final answer = onAnswer;
+                final claim = onClaim;
                 return _ReportMatchTile(
                   match: match,
                   onMessage: () => onMessage(match),
                   onAnswer: answer == null || match.requestStatus != 'PENDING'
                       ? null
                       : (accept) => answer(match, accept),
+                  onClaim: claim == null || match.requestStatus != null
+                      ? null
+                      : () => claim(match),
                 );
               },
             ),
@@ -741,6 +764,7 @@ class _ReportMatchTile extends StatelessWidget {
     required this.match,
     required this.onMessage,
     this.onAnswer,
+    this.onClaim,
   });
 
   final ReportMatch match;
@@ -748,6 +772,9 @@ class _ReportMatchTile extends StatelessWidget {
 
   /// Set when the match has a pending request the viewer can answer.
   final ValueChanged<bool>? onAnswer;
+
+  /// Set when the viewer can ask the finder for this item.
+  final VoidCallback? onClaim;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -776,6 +803,16 @@ class _ReportMatchTile extends StatelessWidget {
               '„${match.requestMessage}“',
               style: TextStyle(color: context.panelMuted),
             ),
+        ],
+        if (onClaim case final claim?) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: claim,
+              child: const LocalizedText('Ovo je moje', 'This is mine'),
+            ),
+          ),
         ],
         if (onAnswer case final answer?) ...[
           const SizedBox(height: 10),

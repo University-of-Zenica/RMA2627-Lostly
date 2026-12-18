@@ -1,5 +1,6 @@
 import 'item_details_screen.dart';
 import 'map_screen.dart';
+import 'matches_screen.dart';
 import '../app/language.dart';
 import 'incident_receipt.dart';
 import 'incident_screen.dart';
@@ -445,9 +446,12 @@ class _StatPill extends StatelessWidget {
           Icon(icon, size: 18, color: foreground),
           const SizedBox(width: 6),
         ],
-        Text(
-          label,
-          style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
+        Flexible(
+          child: Text(
+            label,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: foreground, fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     ),

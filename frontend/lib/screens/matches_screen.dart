@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../app/language.dart';
+import '../components/pickup_request.dart';
 import '../components/report_photo.dart';
 import '../components/profile_surface.dart';
 import '../models/item_report.dart';

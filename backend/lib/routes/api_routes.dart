@@ -113,7 +113,6 @@ class ApiRoutes {
       ..get('/api/matches/summary', match.summary)
       ..get('/api/matches', match.list)
       ..get('/api/matches/<id>', match.details)
-      ..post('/api/matches/<id>/claim', match.claim)
       ..post('/api/matches/<id>/dismiss', match.dismiss)
       ..get('/api/users/me/reports', report.mine)
       ..get('/api/users/me/summary', report.summary)

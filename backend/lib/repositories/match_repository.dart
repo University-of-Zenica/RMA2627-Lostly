@@ -59,7 +59,8 @@ class MatchRepository {
       (SELECT p.photo_url FROM item_photos p WHERE p.report_id = lost.report_id
        ORDER BY p.position, p.created_at, p.photo_id LIMIT 1),
       (SELECT p.photo_url FROM item_photos p WHERE p.report_id = found.report_id
-       ORDER BY p.position, p.created_at, p.photo_id LIMIT 1)
+       ORDER BY p.position, p.created_at, p.photo_id LIMIT 1),
+      (SELECT p.status FROM pickup_requests p WHERE p.match_id = m.match_id)
     FROM matches m
     JOIN item_reports lost ON lost.report_id = m.lost_report_id
     JOIN item_reports found ON found.report_id = m.found_report_id
@@ -153,19 +154,6 @@ class MatchRepository {
     return matches.isEmpty ? null : matches.first;
   }
 
-  Future<Map<String, Object?>?> claim(String matchId, String userId) async {
-    final result = await _database.execute(
-      '''UPDATE matches m SET status = 'claimed', updated_at = NOW()
-        WHERE m.match_id = \$2 AND lower(m.status) <> 'dismissed'
-          AND $_ownLostReport
-        RETURNING m.match_id''',
-      parameters: [userId, matchId],
-    );
-    if (result.isEmpty) return null;
-    final matches = await _readMatches(userId, matchId: matchId);
-    return matches.isEmpty ? null : matches.first;
-  }
-
   Future<bool> dismiss(String matchId, String userId) async {
     final result = await _database.execute(
       '''UPDATE matches m SET status = 'dismissed', updated_at = NOW()
@@ -227,6 +215,7 @@ class MatchRepository {
       'candidateType': 'FOUND',
       'location': row[24],
       'reporter': row[36],
+      'requestStatus': row[39],
     };
   }
 

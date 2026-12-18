@@ -59,7 +59,7 @@ Handler createApiHandler(
       ReportRepository(database, MediaStorage.fromEnvironment()),
       IncidentRepository(database),
     ),
-    matchController: MatchController(MatchRepository(database), chatRepository),
+    matchController: MatchController(MatchRepository(database)),
     notificationController: NotificationController(
       notifications,
       pushEnabled: pushes.enabled,

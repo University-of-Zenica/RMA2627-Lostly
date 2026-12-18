@@ -4,9 +4,10 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import '../components/app_width.dart';
+import '../models/lostly_notification.dart';
 import '../models/lostly_settings.dart';
 import '../screens/splash_screen.dart';
-import '../screens/chat_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../services/lostly_api_service.dart';
 import '../services/push_notifications.dart';
@@ -64,9 +65,7 @@ class _LostlyAppState extends State<LostlyApp> {
       onMessage: _showPush,
       onOpen: (message) {
         // Allow the splash/login screen to complete its navigation first.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          unawaited(_openPush(message));
-        });
+        WidgetsBinding.instance.addPostFrameCallback((_) => _openPush(message));
         WidgetsBinding.instance.ensureVisualUpdate();
       },
     );
@@ -84,38 +83,21 @@ class _LostlyAppState extends State<LostlyApp> {
         ),
         action: SnackBarAction(
           label: _api.preferences.value.language == 'bs' ? 'Otvori' : 'Open',
-          onPressed: () => unawaited(_openPush(message)),
+          onPressed: () => _openPush(message),
         ),
       ),
     );
   }
 
-  Future<void> _openPush(RemoteMessage message) async {
-    if (!mounted || !_api.signedIn.value) return;
-    final conversationId = message.data['conversationId'];
-    if (conversationId is String) {
-      try {
-        final chats = await _api.getChats();
-        final chat = chats
-            .where((chat) => chat.id == conversationId)
-            .firstOrNull;
-        if (!mounted || !_api.signedIn.value) return;
-        if (chat != null) {
-          _navigator.currentState?.push(
-            MaterialPageRoute<void>(
-              builder: (_) => ChatScreen(chat: chat, apiService: _api),
-            ),
-          );
-          return;
-        }
-      } on LostlyApiException {
-        // The notifications inbox remains available if the conversation fails.
-      }
-    }
+  /// Opens the inbox, which opens the notification's screen on top of it.
+  void _openPush(RemoteMessage message) {
     if (!mounted || !_api.signedIn.value) return;
     _navigator.currentState?.push(
       MaterialPageRoute<void>(
-        builder: (_) => NotificationsScreen(apiService: _api),
+        builder: (_) => NotificationsScreen(
+          apiService: _api,
+          open: LostlyNotification.fromJson(message.data),
+        ),
       ),
     );
   }
@@ -147,8 +129,10 @@ class _LostlyAppState extends State<LostlyApp> {
       locale: Locale(settings.language),
       supportedLocales: const [Locale('bs'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      builder: (context, child) =>
-          LostlyLanguageScope(language: settings.language, child: child!),
+      builder: (context, child) => LostlyLanguageScope(
+        language: settings.language,
+        child: AppWidth(child: child!),
+      ),
       home: SplashScreen(apiService: _api),
     ),
   );

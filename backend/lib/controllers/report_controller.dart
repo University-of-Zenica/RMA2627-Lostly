@@ -356,7 +356,9 @@ class ReportController {
     );
     return ok
         ? jsonResponse(200, {'sent': true})
-        : jsonResponse(409, {'message': 'Zahtjev nije dostupan.'});
+        : jsonResponse(409, {
+            'message': 'Zahtjev je već poslan ili predmet više nije dostupan.',
+          });
   }
 
   Future<Response> answerPickup(Request request, String id) async {

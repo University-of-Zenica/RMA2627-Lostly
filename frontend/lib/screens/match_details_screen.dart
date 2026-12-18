@@ -38,24 +38,17 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
     }
   }
 
-  Future<void> _claim() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      await widget.api.claimMatch(widget.matchId);
-      if (!mounted) return;
-      final chat = await widget.api.openChat(widget.matchId);
-      if (!mounted) return;
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => ChatScreen(chat: chat, apiService: widget.api),
-        ),
-      );
-      if (mounted) Navigator.of(context).pop(true);
-    } on LostlyApiException catch (error) {
-      if (mounted) context.showMessage(error.message);
-    } finally {
-      if (mounted) setState(() => _busy = false);
+  Future<void> _claim(MatchDetails match) async {
+    final sent = await sendPickupRequest(
+      context,
+      widget.api,
+      foundReportId: match.foundItem.id,
+      matchId: match.id,
+    );
+    if (sent && mounted) {
+      setState(() {
+        _details = widget.api.getMatchDetails(widget.matchId);
+      });
     }
   }
 
@@ -112,6 +105,7 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
           );
         }
         final match = snapshot.requireData;
+        final request = match.requestStatus;
         return Column(
           children: [
             Expanded(
@@ -122,6 +116,10 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
                   const SizedBox(height: 12),
                   _ReasonPanel(match: match),
                   const SizedBox(height: 12),
+                  if (match.requestStatus case final status?) ...[
+                    _RequestBanner(status: status),
+                    const SizedBox(height: 12),
+                  ],
                   const _CautionBanner(),
                 ],
               ),
@@ -154,7 +152,13 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
                         Expanded(
                           flex: 2,
                           child: FilledButton(
-                            onPressed: _busy ? null : _claim,
+                            onPressed: _busy
+                                ? null
+                                : switch (request) {
+                                    null => () => _claim(match),
+                                    'ACCEPTED' => _openChat,
+                                    _ => null,
+                                  },
                             style: FilledButton.styleFrom(
                               backgroundColor: LostlyColors.signal,
                               foregroundColor: LostlyColors.graphite,
@@ -170,10 +174,11 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
                                       strokeWidth: 2,
                                     ),
                                   )
-                                : const LocalizedText(
-                                    'Ovo je moje',
-                                    'This is mine',
-                                    style: TextStyle(
+                                : Text(
+                                    pickupActionLabel(context, request),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
                                       fontWeight: FontWeight.w800,
                                     ),
                                   ),
@@ -181,14 +186,15 @@ class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
                         ),
                       ],
                     ),
-                    TextButton(
-                      onPressed: _busy ? null : _dismiss,
-                      child: const LocalizedText(
-                        'Nije moje, sakrij',
-                        'Not mine, hide',
-                        style: TextStyle(fontWeight: FontWeight.w700),
+                    if (request == null)
+                      TextButton(
+                        onPressed: _busy ? null : _dismiss,
+                        child: const LocalizedText(
+                          'Nije moje, sakrij',
+                          'Not mine, hide',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -206,36 +212,38 @@ class _MatchConnection extends StatelessWidget {
   final MatchDetails match;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: 180,
-    child: Stack(
-      children: [
-        Positioned.fill(
-          child: CustomPaint(
-            painter: _ConnectionPainter(
-              color: context.panelText,
-              dark: context.isDark,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SizedBox(
+      height: 180,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _ConnectionPainter(
+                color: context.panelText,
+                dark: context.isDark,
+              ),
             ),
           ),
-        ),
-        Positioned(
-          left: 0,
-          top: 8,
-          width: MediaQuery.sizeOf(context).width * .61,
-          child: _ConnectionItem(report: match.lostItem, found: false),
-        ),
-        Positioned(
-          right: 2,
-          top: 20,
-          child: _ScoreBlocks(percent: match.similarityPercent ?? 0),
-        ),
-        Positioned(
-          right: 0,
-          bottom: 8,
-          width: MediaQuery.sizeOf(context).width * .61,
-          child: _ConnectionItem(report: match.foundItem, found: true),
-        ),
-      ],
+          Positioned(
+            left: 0,
+            top: 8,
+            width: constraints.maxWidth * .64,
+            child: _ConnectionItem(report: match.lostItem, found: false),
+          ),
+          Positioned(
+            right: 2,
+            top: 20,
+            child: _ScoreBlocks(percent: match.similarityPercent ?? 0),
+          ),
+          Positioned(
+            right: 0,
+            bottom: 8,
+            width: constraints.maxWidth * .64,
+            child: _ConnectionItem(report: match.foundItem, found: true),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -479,6 +487,41 @@ class _ReasonRow extends StatelessWidget {
   }
 }
 
+/// Where the owner's pickup request stands and what happens next.
+class _RequestBanner extends StatelessWidget {
+  const _RequestBanner({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, bosnian, english) = switch (status) {
+      'ACCEPTED' => (
+        Icons.check_circle_outline,
+        'Pronalazač je prihvatio zahtjev. Dogovorite preuzimanje u porukama.',
+        'The finder accepted your request. Arrange the pickup in messages.',
+      ),
+      'REJECTED' => (
+        Icons.cancel_outlined,
+        'Pronalazač nije potvrdio vlasništvo. Možete mu poslati poruku.',
+        'The finder could not confirm ownership. You can still message them.',
+      ),
+      _ => (
+        Icons.hourglass_top,
+        'Zahtjev je poslan. Obavijestit ćemo vas kada pronalazač odgovori.',
+        'Request sent. We will notify you when the finder answers.',
+      ),
+    };
+    return ProfileSurface(
+      radius: 14,
+      child: ListTile(
+        leading: Icon(icon),
+        title: LocalizedText(bosnian, english),
+      ),
+    );
+  }
+}
+
 class _CautionBanner extends StatelessWidget {
   const _CautionBanner();
 
@@ -496,8 +539,8 @@ class _CautionBanner extends StatelessWidget {
         Expanded(
           child: Text(
             context.tr(
-              'Ovo je procjena, ne dokaz. Pronalazač će vas pitati za detalj koji samo vlasnik zna.',
-              'This is an estimate, not proof. The finder may ask you for a detail only the owner would know.',
+              'Ovo je procjena, ne dokaz. Pronalazač provjerava vaš opis prije nego prihvati zahtjev.',
+              'This is an estimate, not proof. The finder checks your description before accepting the request.',
             ),
             style: const TextStyle(
               color: Color(0xFF614B10),

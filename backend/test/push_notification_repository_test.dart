@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:lostly_api/repositories/notification_repository.dart';
+import 'package:lostly_api/repositories/report_repository.dart';
+import 'package:lostly_api/services/media_storage.dart';
 import 'package:postgres/postgres.dart';
 import 'package:test/test.dart';
 
@@ -94,6 +96,57 @@ void main() {
         ),
         hasLength(1),
       );
+
+      // The owner (second) asks the finder (first) for a found item.
+      final category = await id(
+        "INSERT INTO categories (name) VALUES ('Wallets') RETURNING category_id",
+      );
+      Future<String> report(String user, String type) => id(
+        "INSERT INTO item_reports (title, user_id, category_id, type, status) "
+        "VALUES ('Wallet', \$1, \$2, \$3, 'OPEN') RETURNING report_id",
+        [user, category, type],
+      );
+      final found = await report(first, 'FOUND');
+      final lost = await report(second, 'LOST');
+      final match = await id(
+        'INSERT INTO matches (lost_report_id, found_report_id) '
+        'VALUES (\$1, \$2) RETURNING match_id',
+        [lost, found],
+      );
+      final reports = ReportRepository(db, MediaStorage('', '', ''));
+      expect(await reports.requestPickup(found, match, second, 'Red'), isTrue);
+      expect(
+        await reports.requestPickup(found, match, second, 'Again'),
+        isFalse,
+      );
+      Map<String, Object?> latest(
+        List<Map<String, Object?>> feed,
+        String kind,
+      ) => feed.firstWhere((item) => item['kind'] == kind);
+      final request = latest(await repository.list(first), 'request');
+      expect(request['reportId'], found);
+      expect(request['matchId'], match);
+      expect(request['body'], 'Second traži „Wallet“.');
+      expect(
+        (await repository.pendingPushes()).map((row) => row[9]),
+        contains(match),
+      );
+      final ownerMatch = latest(await repository.list(second), 'match');
+      expect(ownerMatch['reportId'], lost);
+      expect(ownerMatch['matchId'], match);
+
+      expect(
+        await reports.answerPickup(found, match, first, accept: false),
+        isTrue,
+      );
+      expect(
+        (await repository.list(first))
+            .where((item) => item['kind'] == 'request'),
+        isEmpty,
+      );
+      final declined = latest(await repository.list(second), 'rejected');
+      expect(declined['matchId'], match);
+      expect(await reports.requestPickup(found, match, second, 'Red'), isFalse);
     },
     skip: port == null
         ? 'Set LOSTLY_PUSH_TEST_PORT for a temporary PostgreSQL server'

@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
 import 'lostly_api_service.dart';
+import 'push_clicks.dart' if (dart.library.js_interop) 'push_clicks_web.dart';
 
 class PushNotifications {
   PushNotifications(this.api, {required this.onMessage, required this.onOpen});
@@ -17,6 +18,7 @@ class PushNotifications {
   FirebaseMessaging? _messaging;
   Future<void> _sync = Future.value();
   int _sessionVersion = 0;
+  Map<String, dynamic>? _launchData = kIsWeb ? pushLaunchData() : null;
 
   Future<void> initialize() async {
     if (!kIsWeb && defaultTargetPlatform != TargetPlatform.android) return;
@@ -61,6 +63,9 @@ class PushNotifications {
           if (api.signedIn.value) _queueSync(token);
         }),
       ]);
+      listenToPushClicks((data) {
+        if (api.signedIn.value) onOpen(RemoteMessage(data: data));
+      });
       api.signedIn.addListener(_sessionChanged);
       if (api.signedIn.value) _sessionChanged();
     } catch (error) {
@@ -89,7 +94,11 @@ class PushNotifications {
         return;
       }
       if (version != _sessionVersion) return;
-      final initial = await messaging.getInitialMessage();
+      final launch = _launchData;
+      _launchData = null;
+      final initial =
+          await messaging.getInitialMessage() ??
+          (launch == null ? null : RemoteMessage(data: launch));
       if (!_disposed && api.signedIn.value && initial != null) onOpen(initial);
       final permission = await messaging.requestPermission();
       if (permission.authorizationStatus == AuthorizationStatus.denied) return;

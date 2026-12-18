@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app/language.dart';
+import '../components/pickup_request.dart';
 import '../components/profile_surface.dart';
 import '../components/report_photo.dart';
 import '../models/item_report.dart';
@@ -120,56 +121,18 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
 
   Future<void> claim(String? match) async {
     if (match == null || !widget.report.isFound) return contact(match);
-    String draft = '';
-    final message = await showDialog<String>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const LocalizedText(
-            'Zahtjev za preuzimanje',
-            'Pickup request',
-          ),
-          content: TextField(
-            maxLength: 500,
-            maxLines: 3,
-            decoration: InputDecoration(
-              labelText: context.tr('Opišite predmet', 'Describe the item'),
-            ),
-            onChanged: (value) => update(() => draft = value.trim()),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const LocalizedText('Odustani', 'Cancel'),
-            ),
-            TextButton(
-              onPressed: draft.isEmpty
-                  ? null
-                  : () => Navigator.pop(context, draft),
-              child: const LocalizedText('Pošalji zahtjev', 'Send request'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || message == null) return;
     setState(() => busy = true);
-    try {
-      await widget.api.requestPickup(widget.report.id, match, message);
-      if (mounted) {
-        setState(() => sentRequest = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText('Zahtjev poslan.', 'Request sent.'),
-          ),
-        );
-      }
-    } on LostlyApiException catch (error) {
-      if (mounted) {
-        context.showMessage(error.message);
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
+    final sent = await sendPickupRequest(
+      context,
+      widget.api,
+      foundReportId: widget.report.id,
+      matchId: match,
+    );
+    if (mounted) {
+      setState(() {
+        busy = false;
+        sentRequest = sent || sentRequest;
+      });
     }
   }
 
@@ -630,32 +593,25 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
                         Expanded(
                           flex: 2,
                           child: ElevatedButton(
-                            onPressed:
-                                data == null ||
-                                    busy ||
-                                    (r.isFound && request == 'PENDING')
+                            onPressed: data == null || busy
                                 ? null
-                                : r.isFound && request == 'ACCEPTED'
+                                : !r.isFound
                                 ? () => contact(match)
-                                : () => claim(match),
-                            child: Text(switch ((r.isFound, request)) {
-                              (true, 'PENDING') => context.tr(
-                                'Zahtjev poslan',
-                                'Request sent',
-                              ),
-                              (true, 'ACCEPTED') => context.tr(
-                                'Dogovori preuzimanje',
-                                'Arrange pickup',
-                              ),
-                              (true, _) => context.tr(
-                                'Ovo je moje',
-                                'This is mine',
-                              ),
-                              _ => context.tr(
-                                'Pronašao/la sam',
-                                'I found this',
-                              ),
-                            }),
+                                : switch (request) {
+                                    'ACCEPTED' => () => contact(match),
+                                    null => () => claim(match),
+                                    _ => null,
+                                  },
+                            child: Text(
+                              r.isFound
+                                  ? pickupActionLabel(context, request)
+                                  : context.tr(
+                                      'Pronašao/la sam',
+                                      'I found this',
+                                    ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                       ],

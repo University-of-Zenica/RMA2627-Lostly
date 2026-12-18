@@ -186,6 +186,7 @@ class MatchDetails {
     this.score,
     this.similarityPercent,
     this.conversationId,
+    this.requestStatus,
     this.reasons = const [],
   });
 
@@ -196,6 +197,9 @@ class MatchDetails {
   final double? score;
   final int? similarityPercent;
   final String? conversationId;
+
+  /// PENDING, ACCEPTED or REJECTED once the owner asked for the item.
+  final String? requestStatus;
   final List<MatchReason> reasons;
 
   factory MatchDetails.fromJson(Map<String, dynamic> json) => MatchDetails(
@@ -210,6 +214,7 @@ class MatchDetails {
     score: (json['score'] as num?)?.toDouble(),
     similarityPercent: _matchPercent(json),
     conversationId: json['conversationId'] as String?,
+    requestStatus: json['requestStatus'] as String?,
     reasons: [
       for (final reason in json['matchReasons'] as List? ?? const [])
         MatchReason.fromJson((reason as Map).cast<String, dynamic>()),
@@ -864,10 +869,6 @@ class LostlyApiService {
 
   Future<MatchDetails> getMatchDetails(String id) async =>
       MatchDetails.fromResponse(await _request('GET', '/matches/$id'));
-
-  Future<MatchDetails> claimMatch(String id) async => MatchDetails.fromResponse(
-    await _request('POST', '/matches/$id/claim', body: {}),
-  );
 
   Future<void> dismissMatch(String id) async {
     await _request('POST', '/matches/$id/dismiss', body: {});

@@ -1,14 +1,12 @@
 import 'package:shelf/shelf.dart';
 
-import '../repositories/chat_repository.dart';
 import '../repositories/match_repository.dart';
 import 'controller_helpers.dart';
 
 class MatchController {
-  MatchController(this._repository, this._chatRepository);
+  MatchController(this._repository);
 
   final MatchRepository _repository;
-  final ChatRepository _chatRepository;
 
   Future<Response> summary(Request request) async {
     final userId = userIdOf(request);
@@ -31,20 +29,6 @@ class MatchController {
     if (!isUuid(id)) return _notFound();
     final match = await _repository.details(id, userIdOf(request));
     return match == null ? _notFound() : jsonResponse(200, {'match': match});
-  }
-
-  Future<Response> claim(Request request, String id) async {
-    if (!isUuid(id)) return _notFound();
-    final userId = userIdOf(request);
-    final match = await _repository.claim(id, userId);
-    if (match == null) return _notFound();
-
-    final conversationId = await _chatRepository.openForMatch(id, userId);
-    if (conversationId == null) return _notFound();
-    return jsonResponse(200, {
-      'match': {...match, 'conversationId': conversationId},
-      'conversationId': conversationId,
-    });
   }
 
   Future<Response> dismiss(Request request, String id) async {

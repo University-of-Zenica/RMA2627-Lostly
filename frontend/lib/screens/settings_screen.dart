@@ -215,7 +215,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 _SwitchSetting(
                   icon: Icons.assignment_turned_in_outlined,
-                  title: context.tr('Status zahtjeva', 'Request status'),
+                  title: context.tr(
+                    'Zahtjevi za preuzimanje',
+                    'Pickup requests',
+                  ),
                   value: settings.notifyRequestStatus,
                   enabled: !_saving,
                   onChanged: (value) =>

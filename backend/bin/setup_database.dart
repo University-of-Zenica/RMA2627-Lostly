@@ -107,6 +107,10 @@ Future<bool> _migrationObjectsExist(Session database, String sql) async {
     return result.isNotEmpty;
   }
 
+  // A migration that only replaces views can always be applied again.
+  if (RegExp(r'CREATE OR REPLACE VIEW', caseSensitive: false).hasMatch(sql)) {
+    return false;
+  }
   throw StateError('Could not inspect migration schema objects.');
 }
 

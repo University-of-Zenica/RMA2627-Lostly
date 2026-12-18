@@ -663,8 +663,11 @@ class ReportRepository {
     String userId,
     String message,
   ) async {
+    // One request per match. It is refused once the finder has accepted
+    // someone else's request for the item.
     final rows = await _database.execute(
-      '''INSERT INTO pickup_requests (match_id, user_id, message)
+      '''WITH sent AS (
+      INSERT INTO pickup_requests (match_id, user_id, message)
       SELECT m.match_id, mine.user_id, \$4 FROM matches m
       JOIN item_reports found ON found.report_id = m.found_report_id
       JOIN item_reports mine ON mine.report_id = m.lost_report_id
@@ -677,11 +680,15 @@ class ReportRepository {
           SELECT 1 FROM group_members gm WHERE gm.group_id = g.group_id AND gm.user_id = mine.user_id))
         AND ${communityVisible('found_community', 'found', 'mine.user_id')}
         AND ${communityVisible('mine_community', 'mine', 'mine.user_id')}
-      ON CONFLICT (match_id) DO UPDATE
-        SET message = EXCLUDED.message, status = 'PENDING', created_at = NOW()
-        WHERE pickup_requests.user_id = EXCLUDED.user_id
-          AND pickup_requests.status <> 'ACCEPTED'
-      RETURNING request_id''',
+        AND NOT EXISTS (SELECT 1 FROM matches other
+          JOIN pickup_requests p USING (match_id)
+          WHERE other.found_report_id = found.report_id AND p.status = 'ACCEPTED')
+      ON CONFLICT (match_id) DO NOTHING
+      RETURNING match_id
+      )
+      UPDATE matches SET status = 'claimed', updated_at = NOW()
+      FROM sent WHERE matches.match_id = sent.match_id
+      RETURNING matches.match_id''',
       parameters: [id, matchId, userId, message],
     );
     return rows.isNotEmpty;

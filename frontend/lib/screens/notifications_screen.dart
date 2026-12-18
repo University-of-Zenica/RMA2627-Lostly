@@ -1,25 +1,30 @@
-import '../app/language.dart';
-import 'incident_receipt.dart';
-
 import 'package:flutter/material.dart';
 
+import '../app/language.dart';
+import '../app/messages.dart';
 import '../components/profile_surface.dart';
 import '../models/lostly_notification.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
-import 'profile_screen.dart';
 import 'admin_moderation_screen.dart';
-import '../app/messages.dart';
+import 'chat_screen.dart';
+import 'incident_receipt.dart';
+import 'matches_screen.dart';
+import 'profile_screen.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({
     super.key,
     required this.apiService,
     this.messagesOnly = false,
+    this.open,
   });
 
   final LostlyApiService apiService;
   final bool messagesOnly;
+
+  /// A tapped push notification, opened as soon as the inbox shows.
+  final LostlyNotification? open;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -30,6 +35,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       .getNotifications();
   final _read = <String>{};
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.open case final item?) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _openNotification(item),
+      );
+    }
+  }
 
   Future<void> _refresh() async {
     final next = widget.apiService.getNotifications();
@@ -43,71 +58,65 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
-  Future<void> _markRead(
-    List<LostlyNotification> items, {
-    String? reportId,
-  }) async {
-    setState(() => _saving = true);
-    try {
-      if (items.isNotEmpty) {
-        await widget.apiService.markNotificationsRead([
-          for (final item in items) item.id,
-        ]);
-        if (!mounted) return;
-        setState(() => _read.addAll(items.map((item) => item.id)));
-      }
-      if (reportId != null) {
-        final reports = await widget.apiService.getMyReports();
-        if (!mounted) return;
-        final report = reports
-            .where((report) => report.id == reportId)
-            .firstOrNull;
-        if (report != null) {
-          await Navigator.of(context).push<bool>(
-            MaterialPageRoute(
-              builder: (_) =>
-                  MyReportScreen(report: report, apiService: widget.apiService),
-            ),
-          );
-          if (mounted) await _refresh();
-        }
-      }
-    } on LostlyApiException catch (error) {
-      if (mounted) {
-        context.showMessage(error.message);
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
+  Future<void> _markRead(List<LostlyNotification> items) async {
+    await widget.apiService.markNotificationsRead([
+      for (final item in items) item.id,
+    ]);
+    if (mounted) setState(() => _read.addAll(items.map((item) => item.id)));
   }
 
   bool _isUnread(LostlyNotification item) =>
       item.unread && !_read.contains(item.id);
 
   Future<void> _openNotification(LostlyNotification item) async {
-    await _markRead([
-      if (_isUnread(item)) item,
-    ], reportId: item.kind == 'incident' ? null : item.reportId);
-    if (mounted && item.kind == 'incident') {
-      if (item.incidentId case final id? when id.isNotEmpty) {
-        await openIncidentReceipt(context, widget.apiService, id);
-      } else {
-        await openSafetyReports(context, widget.apiService);
+    setState(() => _saving = true);
+    try {
+      if (item.id.isNotEmpty && _isUnread(item)) await _markRead([item]);
+      if (!mounted) return;
+      await _openTarget(item);
+      if (mounted) await _refresh();
+    } on LostlyApiException catch (error) {
+      if (mounted) context.showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// Opens the screen the notification is about: the chat for a message,
+  /// the match for an owner (where they can ask for the item) and the
+  /// report with its requests for a finder.
+  Future<void> _openTarget(LostlyNotification item) async {
+    final api = widget.apiService;
+    Future<void> open(Widget screen) =>
+        Navigator.of(context)
+            .push<void>(MaterialPageRoute(builder: (_) => screen));
+    if (item.kind == 'incident') {
+      return item.incidentId?.isNotEmpty == true
+          ? openIncidentReceipt(context, api, item.incidentId!)
+          : openSafetyReports(context, api);
+    }
+    if (item.conversationId case final id?) {
+      final chat = (await api.getChats()).where((c) => c.id == id).firstOrNull;
+      if (chat != null && mounted) {
+        await open(ChatScreen(chat: chat, apiService: api));
       }
       return;
     }
-    if (!mounted || item.kind != 'message') return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(item.title),
-        content: Text(item.body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const LocalizedText('Zatvori', 'Close'),
-          ),
-        ],
+    final reportId = item.reportId;
+    if (reportId == null) return;
+    final report = (await api.getMyReports())
+        .where((report) => report.id == reportId)
+        .firstOrNull;
+    if (report == null || !mounted) return;
+    final matchId = item.matchId;
+    if (matchId != null && !report.isFound && !report.isClosed) {
+      return open(MatchDetailsScreen(api: api, matchId: matchId));
+    }
+    await open(
+      MyReportScreen(
+        report: report,
+        apiService: api,
+        showMatchesOnOpen: matchId != null && !report.isClosed,
       ),
     );
   }
@@ -141,7 +150,15 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               child: TextButton(
                 onPressed: _saving || unread.isEmpty
                     ? null
-                    : () => _markRead(unread),
+                    : () async {
+                        try {
+                          await _markRead(unread);
+                        } on LostlyApiException catch (error) {
+                          if (context.mounted) {
+                            context.showMessage(error.message);
+                          }
+                        }
+                      },
                 child: const LocalizedText(
                   'Označi sve',
                   'Mark all read',
@@ -249,6 +266,11 @@ class _NotificationRow extends StatelessWidget {
         LostlyColors.graphite,
       ),
       'match' => (Icons.join_inner, LostlyColors.signal, LostlyColors.graphite),
+      'request' => (
+        Icons.front_hand_outlined,
+        LostlyColors.signalSoft,
+        LostlyColors.graphite,
+      ),
       'message' => (
         Icons.chat_bubble_outline,
         const Color(0xFFCCE1D4),
@@ -298,6 +320,7 @@ class _NotificationRow extends StatelessWidget {
         item.title,
         item.title.replaceFirst('Novo poklapanje', 'New match'),
       ),
+      'request' => context.tr(item.title, 'New pickup request.'),
       'accepted' => context.tr(item.title, 'Request accepted.'),
       'rejected' => context.tr(item.title, 'Request declined.'),
       'nearby' => context.tr(item.title, 'New items nearby.'),
@@ -318,8 +341,18 @@ class _NotificationRow extends StatelessWidget {
               'za vašu prijavu',
               'for your report',
             ),
-            'accepted' => 'Arrange to pick up the item.',
-            'rejected' => 'You can send a new request with more details.',
+            'request' => item.body.replaceFirst(' traži ', ' is asking for '),
+            'accepted' || 'rejected' =>
+              item.body
+                  .replaceFirst('za ', 'for ')
+                  .replaceFirst(
+                    'Dogovorite preuzimanje u porukama.',
+                    'Arrange the pickup in messages.',
+                  )
+                  .replaceFirst(
+                    'Pronalazač nije potvrdio vlasništvo.',
+                    'The finder could not confirm ownership.',
+                  ),
             'nearby' => item.body.replaceFirst(
               'novih prijava u vašem području',
               'new reports in your area',

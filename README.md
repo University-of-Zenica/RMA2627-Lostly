@@ -80,3 +80,22 @@ Web push requires HTTPS or localhost and a browser with push support.
 See Firebase's [Android setup](https://firebase.google.com/docs/android/setup)
 and [Flutter messaging setup](https://firebase.google.com/docs/cloud-messaging/flutter/get-started)
 for details on generating the app configuration.
+
+### What a notification opens
+
+Tapping a notification, in the app's inbox or as a push notification, opens
+what it is about:
+
+- **New match:** the owner of a lost item sees the match and can tap *This is
+  mine*. They describe a detail only the owner would know, and the finder
+  receives a pickup request. A finder sees their report's possible matches.
+- **New pickup request:** the finder sees the requests for their item and can
+  accept or decline them. Accepting one declines the others and opens a chat
+  to arrange the pickup.
+- **Request accepted or declined:** the owner sees the match and the answer.
+  A declined request cannot be sent again for that match, but the owner can
+  still send the finder a message.
+- **Message:** the conversation.
+
+After updating, apply the new database migrations with
+`dart run bin/setup_database.dart --migrations-only` from `backend/`.

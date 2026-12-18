@@ -76,12 +76,17 @@ class PushService {
                   'message': {
                     'token': token,
                     'notification': {'title': row[4], 'body': row[5]},
+                    'android': {'priority': 'HIGH'},
                     'data': {
-                      'notificationId': id,
+                      'id': id,
                       'kind': row[3].toString(),
-                      if (row[6] != null) 'reportId': row[6].toString(),
-                      if (row[7] != null) 'incidentId': row[7].toString(),
-                      if (row[8] != null) 'conversationId': row[8].toString(),
+                      for (final (key, value) in [
+                        ('reportId', row[6]),
+                        ('incidentId', row[7]),
+                        ('conversationId', row[8]),
+                        ('matchId', row[9]),
+                      ])
+                        if (value != null) key: value.toString(),
                     },
                   },
                 }),
