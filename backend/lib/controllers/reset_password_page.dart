@@ -38,5 +38,13 @@ $_style
   $content
 </main>
 ''',
-  headers: {'content-type': 'text/html; charset=utf-8'},
+  headers: {
+    'content-type': 'text/html; charset=utf-8',
+    // The page has the reset token in its URL: don't leak, cache or frame it.
+    'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; "
+        "frame-ancestors 'none'",
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+  },
 );

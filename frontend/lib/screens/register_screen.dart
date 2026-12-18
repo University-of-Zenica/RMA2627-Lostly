@@ -8,6 +8,7 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'home_screen.dart';
 import 'login_screen.dart';
+import '../app/messages.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key, this.apiService});
@@ -38,7 +39,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _submit() async {
     if (!_acceptedTerms) {
-      _showError('Za nastavak prihvatite uslove korištenja.');
+      context.showMessage('Za nastavak prihvatite uslove korištenja.');
       return;
     }
     if (!_formKey.currentState!.validate()) return;
@@ -57,15 +58,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         (_) => false,
       );
     } on LostlyApiException catch (error) {
-      if (mounted) _showError(error.message);
+      if (mounted) context.showMessage(error.message);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
-  }
-
-  void _showError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

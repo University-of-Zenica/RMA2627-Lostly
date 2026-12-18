@@ -13,6 +13,7 @@ import '../models/chat_message.dart';
 import '../models/chat_preview.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import '../app/messages.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.chat, required this.apiService});
@@ -74,8 +75,7 @@ class _ChatScreenState extends State<ChatScreen> {
       await _load();
     } on LostlyApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        context.showMessage(error.message);
       }
     } finally {
       if (mounted) setState(() => _isSending = false);

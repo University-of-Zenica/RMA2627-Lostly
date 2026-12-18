@@ -12,6 +12,7 @@ import 'forgot_password_screen.dart';
 import 'home_screen.dart';
 import 'admin_screen.dart';
 import 'register_screen.dart';
+import '../app/messages.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.apiService});
@@ -48,7 +49,7 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       _openHome(user);
     } on LostlyApiException catch (error) {
-      if (mounted) _showError(error.message);
+      if (mounted) context.showMessage(error.message);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -63,11 +64,6 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
       (_) => false,
     );
-  }
-
-  void _showError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

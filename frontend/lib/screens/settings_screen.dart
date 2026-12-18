@@ -7,6 +7,7 @@ import '../models/lostly_settings.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'welcome_screen.dart';
+import '../app/messages.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.apiService});
@@ -161,9 +162,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  void _message(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _message(String message) => context.showMessage(message);
 
   @override
   Widget build(BuildContext context) => Scaffold(

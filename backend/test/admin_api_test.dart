@@ -39,7 +39,10 @@ void main() {
           Request(
             method,
             Uri.parse('http://localhost/api/$path'),
-            headers: {'authorization': 'Bearer ${jwt.issue(user)}'},
+            headers: {
+              'authorization':
+                  'Bearer ${jwt.issue(user, passwordHash: 'fixture')}',
+            },
             body: body == null ? null : jsonEncode(body),
           ),
         ),

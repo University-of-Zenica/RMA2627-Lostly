@@ -130,3 +130,7 @@ String communityCategoryName(BuildContext context, String category) =>
       'travel' => context.tr('Putovanje', 'Travel'),
       _ => context.tr('Ostalo', 'Other'),
     };
+
+/// A date in the user's locale, e.g. 18.12.2026.
+String shortDate(BuildContext context, DateTime date) =>
+    MaterialLocalizations.of(context).formatShortDate(date.toLocal());

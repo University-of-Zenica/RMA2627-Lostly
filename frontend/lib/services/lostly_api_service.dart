@@ -454,11 +454,18 @@ class LostlyApiService {
     required String currentPassword,
     required String newPassword,
   }) async {
-    await _request(
+    final json = await _request(
       'PATCH',
       '/users/me/password',
       body: {'currentPassword': currentPassword, 'newPassword': newPassword},
     );
+    // Older tokens stop working after a password change, so keep the new one.
+    final token = json['token'];
+    final saved = await _authStorage.read();
+    if (token is! String || token.isEmpty || saved == null) return;
+    final session = jsonDecode(saved) as Map<String, dynamic>;
+    await _authStorage.write(jsonEncode({...session, 'token': token}));
+    _accessToken = token;
   }
 
   Future<LostlySettings> getSettings() async {
@@ -656,11 +663,6 @@ class LostlyApiService {
       body: {},
     );
     return CommunityInvite.fromJson(json['invite'] as Map<String, dynamic>);
-  }
-
-  Future<List<String>> getGroups() async {
-    final json = await _request('GET', '/groups');
-    return (json['groups'] as List<dynamic>).cast<String>();
   }
 
   Future<List<ItemReport>> getReports({

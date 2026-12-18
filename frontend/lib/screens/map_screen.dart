@@ -20,6 +20,7 @@ import 'home_screen.dart';
 import 'item_details_screen.dart';
 import 'location_permission_screen.dart';
 import 'profile_screen.dart';
+import '../app/messages.dart';
 
 /// Posvjetljuje mapu i smanjuje boje da se pinovi bolje vide.
 const _lightMap = ColorFilter.matrix([
@@ -152,8 +153,7 @@ class _MapScreenState extends State<MapScreen> {
       }
     } on LostlyApiException catch (error) {
       if (!mounted || version != _loadVersion) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+      context.showMessage(error.message);
     }
   }
 

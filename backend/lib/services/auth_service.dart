@@ -5,6 +5,8 @@ import 'email_service.dart';
 import 'jwt_service.dart';
 import 'password_hasher.dart';
 
+final _unknownUserHash = PasswordHasher.hash('lostly-unknown-user');
+
 class AuthService {
   AuthService(this._repository, this._jwtService);
 
@@ -45,26 +47,47 @@ class AuthService {
     );
   }
 
-  Future<User?> register({
+  /// The new user and their token, or null when the email is taken.
+  Future<({User user, String token})?> register({
     required String name,
     required String email,
     required String password,
-  }) => _repository.createUser(
-    name: name,
-    email: email,
-    passwordHash: PasswordHasher.hash(password),
-  );
-
-  Future<User?> login({required String email, required String password}) async {
-    final credentials = await _repository.findActiveUserByEmail(email);
-    if (credentials == null ||
-        !PasswordHasher.verify(password, credentials.passwordHash)) {
-      return null;
-    }
-    return credentials.user;
+  }) async {
+    final passwordHash = PasswordHasher.hash(password);
+    final user = await _repository.createUser(
+      name: name,
+      email: email,
+      passwordHash: passwordHash,
+    );
+    return user == null
+        ? null
+        : (
+            user: user,
+            token: _jwtService.issue(user, passwordHash: passwordHash),
+          );
   }
 
-  String issueToken(User user) => _jwtService.issue(user);
+  /// The user and a token, or null when the email or password is wrong.
+  Future<({User user, String token})?> login({
+    required String email,
+    required String password,
+  }) async {
+    final credentials = await _repository.findActiveUserByEmail(email);
+    // Hash even for unknown emails so the response time doesn't reveal
+    // which emails have an account.
+    final valid = PasswordHasher.verify(
+      password,
+      credentials?.passwordHash ?? _unknownUserHash,
+    );
+    if (!valid || credentials == null) return null;
+    return (
+      user: credentials.user,
+      token: _jwtService.issue(
+        credentials.user,
+        passwordHash: credentials.passwordHash,
+      ),
+    );
+  }
 
   Future<User?> updateProfile({
     required String userId,
@@ -80,7 +103,8 @@ class AuthService {
     avatar: avatar,
   );
 
-  Future<bool> isActive(String userId) => _repository.isActive(userId);
+  Future<bool> isActive(String userId, String password) =>
+      _repository.isActive(userId, password);
 
   Future<bool> deleteAccount(String userId, String password) async {
     final credentials = await _repository.findActiveUserById(userId);
@@ -91,16 +115,20 @@ class AuthService {
     return _repository.deleteAccount(userId, credentials.passwordHash);
   }
 
-  Future<bool> changePassword({
+  /// Changes the password and returns a fresh token, since tokens issued
+  /// before the change stop working. Null when the current password is wrong.
+  Future<String?> changePassword({
     required String userId,
     required String currentPassword,
     required String newPassword,
   }) async {
     final credentials = await _repository.findActiveUserById(userId);
+    final passwordHash = PasswordHasher.hash(newPassword);
     if (credentials == null ||
-        !PasswordHasher.verify(currentPassword, credentials.passwordHash)) {
-      return false;
+        !PasswordHasher.verify(currentPassword, credentials.passwordHash) ||
+        !await _repository.updatePassword(userId, passwordHash)) {
+      return null;
     }
-    return _repository.updatePassword(userId, PasswordHasher.hash(newPassword));
+    return _jwtService.issue(credentials.user, passwordHash: passwordHash);
   }
 }

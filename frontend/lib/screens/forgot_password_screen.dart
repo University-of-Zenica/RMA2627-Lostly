@@ -6,6 +6,7 @@ import '../components/lostly_auth_layout.dart';
 import '../components/lostly_submit_button.dart';
 import '../components/lostly_text_field.dart';
 import '../services/lostly_api_service.dart';
+import '../app/messages.dart';
 
 class ForgotPasswordScreen extends StatefulWidget {
   const ForgotPasswordScreen({super.key});
@@ -42,8 +43,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    context.showMessage(message);
   }
 
   @override

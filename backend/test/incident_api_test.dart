@@ -51,7 +51,9 @@ void main() {
           method,
           Uri.parse('http://localhost/api/$path'),
           headers: {
-            if (user != null) 'authorization': 'Bearer ${jwt.issue(user)}',
+            if (user != null)
+              'authorization':
+                  'Bearer ${jwt.issue(user, passwordHash: 'fixture')}',
           },
           body: body == null ? null : jsonEncode(body),
         ),

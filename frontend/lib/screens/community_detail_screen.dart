@@ -13,6 +13,7 @@ import '../theme/colors.dart';
 import 'communities_screen.dart';
 import 'matches_screen.dart';
 import 'report_item_screen.dart';
+import '../app/messages.dart';
 
 class CommunityDetailScreen extends StatefulWidget {
   const CommunityDetailScreen({
@@ -292,9 +293,7 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> {
     if (mounted) _load();
   }
 
-  void _message(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _message(String message) => context.showMessage(message);
 
   @override
   Widget build(BuildContext context) {
@@ -500,7 +499,7 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '${_date(event.startsAt)} · ${community.activeEvent?.locationText ?? context.tr('Zona događaja', 'Event zone')}',
+                            '${shortDate(context, event.startsAt)} · ${community.activeEvent?.locationText ?? context.tr('Zona događaja', 'Event zone')}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -633,7 +632,9 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> {
         onTap: () => _openEvent(community),
         leading: const Icon(Icons.event_available, color: LostlyColors.info),
         title: Text(event.title),
-        subtitle: Text('${_date(event.startsAt)} – ${_date(event.endsAt)}'),
+        subtitle: Text(
+          '${shortDate(context, event.startsAt)} – ${shortDate(context, event.endsAt)}',
+        ),
         trailing: const Icon(Icons.chevron_right),
       ),
     );
@@ -677,9 +678,6 @@ class _CommunityDetailScreenState extends State<CommunityDetailScreen> {
       ],
     ),
   );
-
-  String _date(DateTime date) =>
-      MaterialLocalizations.of(context).formatShortDate(date.toLocal());
 }
 
 class _CommunityReportCard extends StatelessWidget {
@@ -737,7 +735,7 @@ class _CommunityReportCard extends StatelessWidget {
                         null,
                       ),
                       Text(
-                        _date(context, item.createdAt),
+                        shortDate(context, item.createdAt),
                         style: TextStyle(
                           color: context.panelMuted,
                           fontSize: 12,
@@ -957,8 +955,8 @@ class _CommunityLiveEventScreenState extends State<CommunityLiveEventScreen> {
                             ),
                             Text(
                               context.tr(
-                                '${_date(context, event.startsAt)} · do ${_time(event.endsAt)}',
-                                '${_date(context, event.startsAt)} · until ${_time(event.endsAt)}',
+                                '${shortDate(context, event.startsAt)} · do ${_time(event.endsAt)}',
+                                '${shortDate(context, event.startsAt)} · until ${_time(event.endsAt)}',
                               ),
                               style: TextStyle(
                                 color: context.panelMuted,
@@ -1208,9 +1206,6 @@ Widget _tag(
     ],
   ),
 );
-
-String _date(BuildContext context, DateTime date) =>
-    MaterialLocalizations.of(context).formatShortDate(date.toLocal());
 
 String _time(DateTime date) =>
     '${date.toLocal().hour.toString().padLeft(2, '0')}:${date.toLocal().minute.toString().padLeft(2, '0')}';

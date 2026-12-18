@@ -9,6 +9,7 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'profile_screen.dart';
 import 'admin_moderation_screen.dart';
+import '../app/messages.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({
@@ -73,8 +74,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       }
     } on LostlyApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        context.showMessage(error.message);
       }
     } finally {
       if (mounted) setState(() => _saving = false);

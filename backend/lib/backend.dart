@@ -1,5 +1,6 @@
 export 'config/database_connection.dart';
 export 'middleware/cors_middleware.dart';
+export 'middleware/security_middleware.dart';
 
 import 'package:postgres/postgres.dart';
 import 'package:shelf/shelf.dart';
@@ -15,10 +16,12 @@ import 'controllers/match_controller.dart';
 import 'controllers/notification_controller.dart';
 import 'controllers/report_controller.dart';
 import 'controllers/user_settings_controller.dart';
+import 'middleware/security_middleware.dart';
 import 'repositories/auth_repository.dart';
 import 'repositories/catalog_repository.dart';
 import 'repositories/chat_repository.dart';
 import 'repositories/community_repository.dart';
+import 'repositories/incident_repository.dart';
 import 'repositories/match_repository.dart';
 import 'repositories/notification_repository.dart';
 import 'repositories/report_repository.dart';
@@ -33,7 +36,7 @@ Handler createApiHandler(
   required JwtService jwtService,
 }) {
   final chatRepository = ChatRepository(database);
-  return ApiRoutes(
+  final routes = ApiRoutes(
     healthController: HealthController(),
     adminController: AdminController(AdminRepository(database)),
     authController: AuthController(
@@ -42,6 +45,7 @@ Handler createApiHandler(
     catalogController: CatalogController(CatalogRepository(database)),
     reportController: ReportController(
       ReportRepository(database, MediaStorage.fromEnvironment()),
+      IncidentRepository(database),
     ),
     matchController: MatchController(MatchRepository(database), chatRepository),
     notificationController: NotificationController(
@@ -53,5 +57,8 @@ Handler createApiHandler(
     chatController: ChatController(chatRepository),
     communityController: CommunityController(CommunityRepository(database)),
     jwtService: jwtService,
-  ).router.call;
+  );
+  return const Pipeline()
+      .addMiddleware(securityMiddleware())
+      .addHandler(routes.handler);
 }

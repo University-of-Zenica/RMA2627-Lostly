@@ -1,0 +1,512 @@
+part of 'matches_screen.dart';
+
+class MatchDetailsScreen extends StatefulWidget {
+  const MatchDetailsScreen({
+    super.key,
+    required this.api,
+    required this.matchId,
+  });
+
+  final LostlyApiService api;
+  final String matchId;
+
+  @override
+  State<MatchDetailsScreen> createState() => _MatchDetailsScreenState();
+}
+
+class _MatchDetailsScreenState extends State<MatchDetailsScreen> {
+  late Future<MatchDetails> _details = widget.api.getMatchDetails(
+    widget.matchId,
+  );
+  bool _busy = false;
+
+  Future<void> _openChat() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final chat = await widget.api.openChat(widget.matchId);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(chat: chat, apiService: widget.api),
+        ),
+      );
+    } on LostlyApiException catch (error) {
+      if (mounted) context.showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _claim() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.claimMatch(widget.matchId);
+      if (!mounted) return;
+      final chat = await widget.api.openChat(widget.matchId);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(chat: chat, apiService: widget.api),
+        ),
+      );
+      if (mounted) Navigator.of(context).pop(true);
+    } on LostlyApiException catch (error) {
+      if (mounted) context.showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _dismiss() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.dismissMatch(widget.matchId);
+      if (mounted) Navigator.of(context).pop(true);
+    } on LostlyApiException catch (error) {
+      if (mounted) context.showMessage(error.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: context.pageCanvas,
+    appBar: AppBar(
+      leading: const BackButton(),
+      title: const LocalizedText('Moguće poklapanje', 'Possible match'),
+      actions: [
+        PopupMenuButton<String>(
+          onSelected: (action) {
+            if (action == 'dismiss') _dismiss();
+          },
+          itemBuilder: (context) => [
+            PopupMenuItem(
+              value: 'dismiss',
+              child: const LocalizedText('Nije moje, sakrij', 'Not mine, hide'),
+            ),
+          ],
+        ),
+      ],
+    ),
+    body: FutureBuilder<MatchDetails>(
+      future: _details,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError || !snapshot.hasData) {
+          return Center(
+            child: TextButton(
+              onPressed: () => setState(
+                () => _details = widget.api.getMatchDetails(widget.matchId),
+              ),
+              child: const LocalizedText(
+                'Detalji nisu učitani. Pokušaj ponovo.',
+                'Could not load match details. Try again.',
+              ),
+            ),
+          );
+        }
+        final match = snapshot.requireData;
+        return Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 18),
+                children: [
+                  _MatchConnection(match: match),
+                  const SizedBox(height: 12),
+                  _ReasonPanel(match: match),
+                  const SizedBox(height: 12),
+                  const _CautionBanner(),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 5),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _busy ? null : _openChat,
+                            icon: const Icon(Icons.chat_bubble_outline),
+                            label: const LocalizedText('Poruka', 'Message'),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size.fromHeight(50),
+                              foregroundColor: context.panelText,
+                              side: BorderSide(color: context.panelOutline),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: FilledButton(
+                            onPressed: _busy ? null : _claim,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: LostlyColors.signal,
+                              foregroundColor: LostlyColors.graphite,
+                              minimumSize: const Size.fromHeight(50),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: _busy
+                                ? const SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const LocalizedText(
+                                    'Ovo je moje',
+                                    'This is mine',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    TextButton(
+                      onPressed: _busy ? null : _dismiss,
+                      child: const LocalizedText(
+                        'Nije moje, sakrij',
+                        'Not mine, hide',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _MatchConnection extends StatelessWidget {
+  const _MatchConnection({required this.match});
+
+  final MatchDetails match;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 180,
+    child: Stack(
+      children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _ConnectionPainter(
+              color: context.panelText,
+              dark: context.isDark,
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          top: 8,
+          width: MediaQuery.sizeOf(context).width * .61,
+          child: _ConnectionItem(report: match.lostItem, found: false),
+        ),
+        Positioned(
+          right: 2,
+          top: 20,
+          child: _ScoreBlocks(percent: match.similarityPercent ?? 0),
+        ),
+        Positioned(
+          right: 0,
+          bottom: 8,
+          width: MediaQuery.sizeOf(context).width * .61,
+          child: _ConnectionItem(report: match.foundItem, found: true),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ConnectionItem extends StatelessWidget {
+  const _ConnectionItem({required this.report, required this.found});
+
+  final MatchReport report;
+  final bool found;
+
+  @override
+  Widget build(BuildContext context) => ProfileSurface(
+    radius: 17,
+    child: Padding(
+      padding: const EdgeInsets.all(10),
+      child: Row(
+        children: [
+          _ItemGlyph(report: report),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _TypeLabel(found: found),
+                const SizedBox(height: 4),
+                Text(
+                  found
+                      ? report.title
+                      : context.tr(
+                          'Vaš: ${report.title}',
+                          'Yours: ${report.title}',
+                        ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ConnectionPainter extends CustomPainter {
+  const _ConnectionPainter({required this.color, required this.dark});
+
+  final Color color;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke;
+    final path = Path()
+      ..moveTo(12, 35)
+      ..cubicTo(
+        10,
+        size.height - 2,
+        size.width * .35,
+        size.height,
+        size.width * .48,
+        size.height * .68,
+      );
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ConnectionPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.dark != dark;
+}
+
+class _ReasonPanel extends StatelessWidget {
+  const _ReasonPanel({required this.match});
+
+  final MatchDetails match;
+
+  @override
+  Widget build(BuildContext context) => ProfileSurface(
+    radius: 17,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      child: Column(
+        children: [
+          for (final (index, label) in [
+            ('category', 'Kategorija', 'Category'),
+            ('color', 'Boja', 'Color'),
+            ('date', 'Datum', 'Date'),
+            ('location', 'Lokacija', 'Location'),
+            ('description', 'Opis', 'Description'),
+            ('community', 'Zajednica', 'Community'),
+            if (match.reasons.any((reason) => reason.criterion == 'event'))
+              ('event', 'Događaj', 'Event'),
+          ].indexed) ...[
+            if (index > 0) Divider(height: 1, color: context.panelOutline),
+            _ReasonRow(
+              match: match,
+              criterion: label.$1,
+              bosnian: label.$2,
+              english: label.$3,
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _ReasonRow extends StatelessWidget {
+  const _ReasonRow({
+    required this.match,
+    required this.criterion,
+    required this.bosnian,
+    required this.english,
+  });
+
+  final MatchDetails match;
+  final String criterion;
+  final String bosnian;
+  final String english;
+
+  @override
+  Widget build(BuildContext context) {
+    final reason = match.reasons
+        .where((reason) => reason.criterion == criterion)
+        .firstOrNull;
+    final value = switch (criterion) {
+      'category' => context.tr(
+        reason?.matched == true ? 'Ista kategorija' : 'Kategorija različita',
+        reason?.matched == true ? 'Same category' : 'Different category',
+      ),
+      'color' => _colors(context, match),
+      'date' => _date(context, match, reason),
+      'location' =>
+        reason?.distanceMeters == null
+            ? reason?.detail ?? context.tr('Nije dostupno', 'Unavailable')
+            : context.tr(
+                '${reason!.distanceMeters} m udaljeno',
+                '${reason.distanceMeters} m away',
+              ),
+      'description' =>
+        reason?.words.isNotEmpty == true
+            ? '${reason!.words.length} ${context.tr('riječi', 'words')}: ${reason.words.take(3).join(', ')}'
+            : reason?.detail ?? context.tr('Nema podudaranja', 'No overlap'),
+      'community' => _community(match, reason, context),
+      'event' =>
+        reason?.matched == true
+            ? match.foundItem.eventTitle ??
+                  context.tr('Isti događaj', 'Same event')
+            : context.tr('Nema zajedničkog događaja', 'No shared event'),
+      _ => reason?.detail ?? '',
+    };
+    final partial =
+        criterion == 'description' && reason?.words.isNotEmpty == true;
+    final color = reason?.matched == true && !partial
+        ? const Color(0xFF00876A)
+        : partial
+        ? const Color(0xFFAD7900)
+        : context.panelMuted;
+    return SizedBox(
+      height: 36,
+      child: Row(
+        children: [
+          Icon(
+            reason?.matched == true && !partial
+                ? Icons.check_circle_outline
+                : partial
+                ? Icons.radio_button_checked
+                : Icons.circle_outlined,
+            size: 16,
+            color: color,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: LocalizedText(
+              bosnian,
+              english,
+              style: TextStyle(fontSize: 12, color: context.panelText),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11, color: context.panelMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _colors(BuildContext context, MatchDetails match) {
+    final common = match.lostItem.colors
+        .where(match.foundItem.colors.contains)
+        .toList();
+    if (common.isNotEmpty) {
+      return common
+          .map((value) {
+            final color = LostlyColors.itemPalette
+                .where((entry) => entry.$1 == value)
+                .firstOrNull;
+            return color == null ? value : context.tr(color.$2, color.$3);
+          })
+          .join(' i ');
+    }
+    final reason = match.reasons
+        .where((reason) => reason.criterion == criterion)
+        .firstOrNull;
+    return reason?.detail ?? context.tr('Boja nije navedena', 'Not provided');
+  }
+
+  String _date(BuildContext context, MatchDetails match, MatchReason? reason) {
+    final detail = reason?.detail ?? '';
+    if (detail.isNotEmpty) return detail;
+    final date = match.lostItem.occurredOn;
+    return date ?? context.tr('Datum nije naveden', 'Date not provided');
+  }
+
+  String _community(
+    MatchDetails match,
+    MatchReason? reason,
+    BuildContext context,
+  ) {
+    if (reason?.matched == true) {
+      return match.foundItem.communityName ??
+          match.foundItem.eventTitle ??
+          context.tr('Ista zajednica', 'Same community');
+    }
+    return reason?.detail ??
+        context.tr('Nije ista zajednica', 'Different community');
+  }
+}
+
+class _CautionBanner extends StatelessWidget {
+  const _CautionBanner();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+    decoration: BoxDecoration(
+      color: LostlyColors.signalSoft,
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Row(
+      children: [
+        const Icon(Icons.balance_outlined, size: 19, color: Color(0xFF6D5100)),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Text(
+            context.tr(
+              'Ovo je procjena, ne dokaz. Pronalazač će vas pitati za detalj koji samo vlasnik zna.',
+              'This is an estimate, not proof. The finder may ask you for a detail only the owner would know.',
+            ),
+            style: const TextStyle(
+              color: Color(0xFF614B10),
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}

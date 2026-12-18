@@ -11,12 +11,13 @@ class AuthController {
 
   final AuthService _authService;
 
-  Future<bool> isActive(String userId) => _authService.isActive(userId);
+  Future<bool> isActive(String userId, String password) =>
+      _authService.isActive(userId, password);
 
   Future<Response> deleteAccount(Request request) async {
     final body = await requestBody(request);
     final password = stringValue(body?['password']);
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     if (password == null ||
         !await _authService.deleteAccount(userId, password)) {
       return jsonResponse(422, {'message': 'Lozinka nije ispravna.'});
@@ -39,25 +40,26 @@ class AuthController {
         email == null ||
         !isValidEmail(email) ||
         password == null ||
-        password.length < 8) {
+        password.length < 8 ||
+        password.length > 128) {
       return jsonResponse(422, {
         'message': 'Unesite ime, ispravnu email adresu i lozinku od najmanje 8 znakova.',
       });
     }
 
-    final user = await _authService.register(
+    final session = await _authService.register(
       name: name,
       email: email,
       password: password,
     );
-    if (user == null) {
+    if (session == null) {
       return jsonResponse(409, {
         'message': 'Račun s ovom email adresom već postoji.',
       });
     }
     return jsonResponse(201, {
-      'user': user.toJson(),
-      'token': _authService.issueToken(user),
+      'user': session.user.toJson(),
+      'token': session.token,
     });
   }
 
@@ -75,15 +77,15 @@ class AuthController {
       });
     }
 
-    final user = await _authService.login(email: email, password: password);
-    if (user == null) {
+    final session = await _authService.login(email: email, password: password);
+    if (session == null) {
       return jsonResponse(401, {
         'message': 'Email adresa ili lozinka nisu ispravni.',
       });
     }
     return jsonResponse(200, {
-      'user': user.toJson(),
-      'token': _authService.issueToken(user),
+      'user': session.user.toJson(),
+      'token': session.token,
     });
   }
 
@@ -148,7 +150,7 @@ class AuthController {
       });
     }
 
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final user = await _authService.updateProfile(
       userId: userId,
       name: name,
@@ -175,16 +177,19 @@ class AuthController {
       });
     }
 
-    final userId = request.context['userId']! as String;
-    final changed = await _authService.changePassword(
+    final userId = userIdOf(request);
+    final token = await _authService.changePassword(
       userId: userId,
       currentPassword: currentPassword,
       newPassword: newPassword,
     );
-    if (!changed) {
+    if (token == null) {
       return jsonResponse(422, {'message': 'Trenutna lozinka nije ispravna.'});
     }
-    return jsonResponse(200, {'message': 'Lozinka je promijenjena.'});
+    return jsonResponse(200, {
+      'message': 'Lozinka je promijenjena.',
+      'token': token,
+    });
   }
 }
 

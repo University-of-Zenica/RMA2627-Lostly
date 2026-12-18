@@ -17,6 +17,7 @@ import 'community_detail_screen.dart';
 import 'community_join_screen.dart';
 import 'map_screen.dart';
 import 'profile_screen.dart';
+import '../app/messages.dart';
 
 class CommunitiesScreen extends StatefulWidget {
   const CommunitiesScreen({super.key, required this.user, required this.api});
@@ -141,9 +142,7 @@ class _CommunitiesScreenState extends State<CommunitiesScreen> {
     if (mounted) _load();
   }
 
-  void _message(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _message(String message) => context.showMessage(message);
 
   void _navigate(int index) {
     if (index == 0) {
@@ -548,9 +547,7 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: _invite.url));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr('Link kopiran.', 'Link copied.'))),
-      );
+      context.showMessage(context.tr('Link kopiran.', 'Link copied.'));
     }
   }
 
@@ -578,14 +575,10 @@ class _CommunityInviteSheetState extends State<_CommunityInviteSheet> {
       if (mounted) setState(() => _invite = invite);
     } on LostlyApiException {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              context.tr(
-                'Novi kod nije kreiran. Pokušajte ponovo.',
-                'Could not generate a new code. Try again.',
-              ),
-            ),
+        context.showMessage(
+          context.tr(
+            'Novi kod nije kreiran. Pokušajte ponovo.',
+            'Could not generate a new code. Try again.',
           ),
         );
       }

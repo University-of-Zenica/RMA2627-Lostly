@@ -1,6 +1,7 @@
 import 'package:postgres/postgres.dart';
 
 import '../models/user.dart';
+import '../services/password_hasher.dart';
 
 class AuthRepository {
   AuthRepository(this._database);
@@ -76,17 +77,22 @@ class AuthRepository {
     );
   }
 
-  Future<bool> isActive(String userId) async {
+  /// Whether the account is usable and still has the password whose
+  /// [fingerprint] the token carries.
+  Future<bool> isActive(String userId, String fingerprint) async {
     final rows = await _database.execute(
-      'SELECT 1 FROM users WHERE user_id = \$1 AND is_active AND NOT suspended',
+      'SELECT password_hash FROM users '
+      'WHERE user_id = \$1 AND is_active AND NOT suspended',
       parameters: [userId],
     );
-    return rows.isNotEmpty;
+    return rows.isNotEmpty &&
+        PasswordHasher.fingerprint(rows.first[0]! as String) == fingerprint;
   }
 
-  Future<bool> deleteAccount(String userId, String passwordHash) async {
-    final rows = await _database.execute(
-      '''WITH removed AS (
+  Future<bool> deleteAccount(String userId, String passwordHash) =>
+      _database.runTx((tx) async {
+        final rows = await tx.execute(
+          '''WITH removed AS (
         UPDATE users SET is_active = FALSE, name = 'Obrisani račun',
           email = user_id || '@deleted.invalid', password_hash = '',
           phone = NULL, city = NULL, avatar_url = NULL, email_verified = FALSE
@@ -105,8 +111,28 @@ class AuthRepository {
         DELETE FROM conversation_members WHERE user_id IN (SELECT user_id FROM removed)
       )
       SELECT user_id FROM removed''',
-      parameters: [userId, passwordHash],
-    );
-    return rows.isNotEmpty;
-  }
+          parameters: [userId, passwordHash],
+        );
+        if (rows.isEmpty) return false;
+        final left = await tx.execute(
+          'DELETE FROM community_members WHERE user_id = \$1 '
+          "AND role = 'admin' RETURNING community_id",
+          parameters: [userId],
+        );
+        await tx.execute(
+          'DELETE FROM community_members WHERE user_id = \$1',
+          parameters: [userId],
+        );
+        for (final community in left) {
+          await tx.execute(
+            '''UPDATE community_members SET role = 'admin'
+            WHERE id = (SELECT id FROM community_members WHERE community_id = \$1
+              ORDER BY joined_at, id LIMIT 1)
+            AND NOT EXISTS (SELECT 1 FROM community_members
+              WHERE community_id = \$1 AND role = 'admin')''',
+            parameters: [community[0]],
+          );
+        }
+        return true;
+      });
 }

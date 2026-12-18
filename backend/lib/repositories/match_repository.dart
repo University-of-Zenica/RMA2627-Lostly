@@ -4,6 +4,8 @@ import 'package:postgres/postgres.dart';
 
 import '../services/media_storage.dart';
 
+import 'visibility_sql.dart';
+
 class MatchRepository {
   MatchRepository(this._database, [MediaStorage? storage])
     : _storage = storage ?? MediaStorage.fromEnvironment();
@@ -11,29 +13,33 @@ class MatchRepository {
   final Connection _database;
   final MediaStorage _storage;
 
-  static const visibilityFilter = '''
+  static final visibilityFilter =
+      '''
     AND NOT EXISTS (SELECT 1 FROM users owner WHERE owner.user_id IN (lost.user_id, found.user_id) AND owner.suspended)
     AND COALESCE(lost.closed_reason, '') NOT IN ('MODERATION_REMOVED', 'STOLEN')
     AND COALESCE(found.closed_reason, '') NOT IN ('MODERATION_REMOVED', 'STOLEN')
-    AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
-      SELECT 1 FROM group_members gm
-      WHERE gm.group_id = lost.group_id AND gm.user_id = \$1
-    ))
-    AND (NOT COALESCE(found_group.is_private, FALSE) OR EXISTS (
-      SELECT 1 FROM group_members gm
-      WHERE gm.group_id = found.group_id AND gm.user_id = \$1
-    ))
-    AND (lost_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-      SELECT 1 FROM community_members cm
-      WHERE cm.community_id = lost.community_id AND cm.user_id = \$1
-    ))
-    AND (found_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-      SELECT 1 FROM community_members cm
-      WHERE cm.community_id = found.community_id AND cm.user_id = \$1
-    ))
+    AND ${groupVisible('lost_group', 'lost', '\$1')}
+    AND ${groupVisible('found_group', 'found', '\$1')}
+    AND ${communityVisible('lost_community', 'lost', '\$1')}
+    AND ${communityVisible('found_community', 'found', '\$1')}
   ''';
 
-  static const _matchSelect = '''
+  /// The match belongs to the user's open lost report and both reports
+  /// are visible to them. Expects the user id as \$1 and the match as `m`.
+  static final _ownLostReport =
+      '''EXISTS (
+    SELECT 1 FROM item_reports lost
+    JOIN item_reports found ON found.report_id = m.found_report_id
+    LEFT JOIN communities lost_community ON lost_community.id = lost.community_id
+    LEFT JOIN communities found_community ON found_community.id = found.community_id
+    LEFT JOIN groups lost_group ON lost_group.group_id = lost.group_id
+    LEFT JOIN groups found_group ON found_group.group_id = found.group_id
+    WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
+      AND lost.status = 'OPEN' AND found.status = 'OPEN'
+      $visibilityFilter
+  )''';
+
+  static final _matchSelect = '''
     SELECT m.match_id::text, m.similarity_score::float8, m.status,
       m.match_reasons,
       (SELECT c.conversation_id::text FROM conversations c
@@ -71,7 +77,8 @@ class MatchRepository {
     LEFT JOIN groups found_group ON found_group.group_id = found.group_id
   ''';
 
-  static const _personalPendingMatches = '''
+  static final _personalPendingMatches =
+      '''
     SELECT m.match_id, m.similarity_score,
       CASE WHEN lost.user_id = \$1 THEN lost.report_id ELSE found.report_id END,
       CASE WHEN lost.user_id = \$1 THEN lost.title ELSE found.title END,
@@ -93,22 +100,10 @@ class MatchRepository {
       AND lost.status = 'OPEN' AND found.status = 'OPEN'
       AND NOT lost_user.suspended AND NOT found_user.suspended
       AND lower(m.status) IN ('pending', 'new', 'viewed', 'claimed')
-      AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
-        SELECT 1 FROM group_members gm
-        WHERE gm.group_id = lost.group_id AND gm.user_id = \$1
-      ))
-      AND (NOT COALESCE(found_group.is_private, FALSE) OR EXISTS (
-        SELECT 1 FROM group_members gm
-        WHERE gm.group_id = found.group_id AND gm.user_id = \$1
-      ))
-      AND (lost_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-        SELECT 1 FROM community_members cm
-        WHERE cm.community_id = lost.community_id AND cm.user_id = \$1
-      ))
-      AND (found_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-        SELECT 1 FROM community_members cm
-        WHERE cm.community_id = found.community_id AND cm.user_id = \$1
-      ))
+      AND ${groupVisible('lost_group', 'lost', '\$1')}
+      AND ${groupVisible('found_group', 'found', '\$1')}
+      AND ${communityVisible('lost_community', 'lost', '\$1')}
+      AND ${communityVisible('found_community', 'found', '\$1')}
   ''';
 
   Future<Map<String, Object?>> listForUser(
@@ -125,27 +120,15 @@ class MatchRepository {
             LEFT JOIN groups found_group ON found_group.group_id = found.group_id
             WHERE m.lost_report_id = lost.report_id
               AND found.status = 'OPEN' AND lower(m.status) <> 'dismissed'
-              AND (NOT COALESCE(found_group.is_private, FALSE) OR EXISTS (
-                SELECT 1 FROM group_members gm
-                WHERE gm.group_id = found.group_id AND gm.user_id = \$1
-              ))
-              AND (found_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-                SELECT 1 FROM community_members cm
-                WHERE cm.community_id = found.community_id AND cm.user_id = \$1
-              ))
+              AND ${groupVisible('found_group', 'found', '\$1')}
+              AND ${communityVisible('found_community', 'found', '\$1')}
           )
         FROM item_reports lost
         LEFT JOIN communities lost_community ON lost_community.id = lost.community_id
         LEFT JOIN groups lost_group ON lost_group.group_id = lost.group_id
         WHERE lost.user_id = \$1 AND lost.type = 'LOST' AND lost.status = 'OPEN'
-          AND (lost_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-            SELECT 1 FROM community_members cm
-            WHERE cm.community_id = lost.community_id AND cm.user_id = \$1
-          ))
-          AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
-            SELECT 1 FROM group_members gm
-            WHERE gm.group_id = lost.group_id AND gm.user_id = \$1
-          ))
+          AND ${communityVisible('lost_community', 'lost', '\$1')}
+          AND ${groupVisible('lost_group', 'lost', '\$1')}
         ORDER BY lost.created_at DESC, lost.report_id''',
       parameters: [userId],
     );
@@ -163,19 +146,7 @@ class MatchRepository {
     await _database.execute(
       '''UPDATE matches m SET status = 'viewed', updated_at = NOW()
         WHERE m.match_id = \$2 AND lower(m.status) IN ('new', 'pending')
-          AND EXISTS (
-            SELECT 1 FROM item_reports lost
-            JOIN item_reports found ON found.report_id = m.found_report_id
-            LEFT JOIN communities lost_community
-              ON lost_community.id = lost.community_id
-            LEFT JOIN communities found_community
-              ON found_community.id = found.community_id
-            LEFT JOIN groups lost_group ON lost_group.group_id = lost.group_id
-            LEFT JOIN groups found_group ON found_group.group_id = found.group_id
-            WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
-              AND lost.status = 'OPEN' AND found.status = 'OPEN'
-              $visibilityFilter
-          )''',
+          AND $_ownLostReport''',
       parameters: [userId, matchId],
     );
     final matches = await _readMatches(userId, matchId: matchId);
@@ -186,19 +157,7 @@ class MatchRepository {
     final result = await _database.execute(
       '''UPDATE matches m SET status = 'claimed', updated_at = NOW()
         WHERE m.match_id = \$2 AND lower(m.status) <> 'dismissed'
-          AND EXISTS (
-            SELECT 1 FROM item_reports lost
-            JOIN item_reports found ON found.report_id = m.found_report_id
-            LEFT JOIN communities lost_community
-              ON lost_community.id = lost.community_id
-            LEFT JOIN communities found_community
-              ON found_community.id = found.community_id
-            LEFT JOIN groups lost_group ON lost_group.group_id = lost.group_id
-            LEFT JOIN groups found_group ON found_group.group_id = found.group_id
-            WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
-              AND lost.status = 'OPEN' AND found.status = 'OPEN'
-              $visibilityFilter
-          )
+          AND $_ownLostReport
         RETURNING m.match_id''',
       parameters: [userId, matchId],
     );
@@ -211,19 +170,7 @@ class MatchRepository {
     final result = await _database.execute(
       '''UPDATE matches m SET status = 'dismissed', updated_at = NOW()
         WHERE m.match_id = \$2 AND lower(m.status) <> 'dismissed'
-          AND EXISTS (
-            SELECT 1 FROM item_reports lost
-            JOIN item_reports found ON found.report_id = m.found_report_id
-            LEFT JOIN communities lost_community
-              ON lost_community.id = lost.community_id
-            LEFT JOIN communities found_community
-              ON found_community.id = found.community_id
-            LEFT JOIN groups lost_group ON lost_group.group_id = lost.group_id
-            LEFT JOIN groups found_group ON found_group.group_id = found.group_id
-            WHERE lost.report_id = m.lost_report_id AND lost.user_id = \$1
-              AND lost.status = 'OPEN' AND found.status = 'OPEN'
-              $visibilityFilter
-          )
+          AND $_ownLostReport
         RETURNING m.match_id''',
       parameters: [userId, matchId],
     );
@@ -335,22 +282,10 @@ class MatchRepository {
         WHERE (lost.user_id = \$1 OR found.user_id = \$1)
           AND lost.status = 'OPEN' AND found.status = 'OPEN'
           AND lower(m.status) <> 'dismissed'
-          AND (NOT COALESCE(lost_group.is_private, FALSE) OR EXISTS (
-            SELECT 1 FROM group_members gm
-            WHERE gm.group_id = lost.group_id AND gm.user_id = \$1
-          ))
-          AND (NOT COALESCE(found_group.is_private, FALSE) OR EXISTS (
-            SELECT 1 FROM group_members gm
-            WHERE gm.group_id = found.group_id AND gm.user_id = \$1
-          ))
-          AND (lost_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-            SELECT 1 FROM community_members cm
-            WHERE cm.community_id = lost.community_id AND cm.user_id = \$1
-          ))
-          AND (found_community.visibility IS DISTINCT FROM 'private' OR EXISTS (
-            SELECT 1 FROM community_members cm
-            WHERE cm.community_id = found.community_id AND cm.user_id = \$1
-          ))''',
+          AND ${groupVisible('lost_group', 'lost', '\$1')}
+          AND ${groupVisible('found_group', 'found', '\$1')}
+          AND ${communityVisible('lost_community', 'lost', '\$1')}
+          AND ${communityVisible('found_community', 'found', '\$1')}''',
       parameters: [userId],
     );
     return {'count': rows.first[0], 'group': ''};

@@ -13,7 +13,7 @@ class CommunityRepository {
   final MediaStorage _storage;
   static final _random = Random.secure();
   static const _codeCharacters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  static const _visibleMatches =
+  static final _visibleMatches =
       '''
     FROM matches m
     JOIN item_reports lost ON lost.report_id = m.lost_report_id
@@ -27,6 +27,10 @@ class CommunityRepository {
       AND lower(m.status) IN ('pending', 'new', 'viewed', 'claimed')
       ${MatchRepository.visibilityFilter}
   ''';
+
+  /// Readable form of an invite code, e.g. ABC1234 -> abc-1234.
+  static String _inviteSlug(String code) =>
+      '${code.substring(0, 3)}-${code.substring(3)}'.toLowerCase();
 
   String _randomCode(int length) => List.generate(
     length,
@@ -124,12 +128,7 @@ class CommunityRepository {
       final insertedInvite = await tx.execute(
         '''INSERT INTO community_invites (community_id, invite_code, slug, created_by)
         VALUES (\$1, \$2, \$3, \$4) RETURNING expires_at''',
-        parameters: [
-          communityId,
-          inviteCode,
-          '${inviteCode.substring(0, 3).toLowerCase()}-${inviteCode.substring(3).toLowerCase()}',
-          userId,
-        ],
+        parameters: [communityId, inviteCode, _inviteSlug(inviteCode), userId],
       );
       if (event != null) {
         await _insertEvent(tx, communityId, userId, event);
@@ -138,8 +137,7 @@ class CommunityRepository {
         communityId,
         {
           'inviteCode': inviteCode,
-          'slug':
-              '${inviteCode.substring(0, 3).toLowerCase()}-${inviteCode.substring(3).toLowerCase()}',
+          'slug': _inviteSlug(inviteCode),
           'expiresAt': (insertedInvite.first[0] as DateTime).toIso8601String(),
         },
       );
@@ -532,8 +530,7 @@ class CommunityRepository {
       parameters: [communityId],
     );
     final code = _randomCode(7);
-    final slug =
-        '${code.substring(0, 3).toLowerCase()}-${code.substring(3).toLowerCase()}';
+    final slug = _inviteSlug(code);
     final inserted = await tx.execute(
       '''INSERT INTO community_invites (community_id, invite_code, slug, created_by)
       VALUES (\$1, \$2, \$3, \$4)

@@ -11,6 +11,7 @@ import '../models/item_report.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'incident_receipt.dart';
+import '../app/messages.dart';
 
 enum IncidentKind {
   theft(
@@ -81,7 +82,11 @@ Widget incidentCard(BuildContext context, Widget child, {double radius = 17}) {
         ),
       ],
     ),
-    child: Material(type: MaterialType.transparency, borderRadius: BorderRadius.circular(radius), child: child),
+    child: Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(radius),
+      child: child,
+    ),
   );
 }
 
@@ -329,8 +334,7 @@ class _IncidentFormState extends State<_IncidentForm> {
   var picking = false;
 
   void _message(String bs, String en) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(context.tr(bs, en))));
+      context.showMessage(context.tr(bs, en));
 
   Future<void> _addPhoto() async {
     setState(() => picking = true);

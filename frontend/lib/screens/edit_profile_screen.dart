@@ -11,6 +11,7 @@ import '../models/lostly_user.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'change_password_screen.dart';
+import '../app/messages.dart';
 
 class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({
@@ -56,7 +57,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _save() async {
     final name = _nameController.text.trim();
     if (name.length < 2 || name.length > 100) {
-      _showMessage('Ime mora imati 2 do 100 znakova.');
+      context.showMessage('Ime mora imati 2 do 100 znakova.');
       return;
     }
 
@@ -72,7 +73,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
       if (mounted) Navigator.of(context).pop(user);
     } on LostlyApiException catch (error) {
-      if (mounted) _showMessage(error.message);
+      if (mounted) context.showMessage(error.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -89,7 +90,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
       if (file == null || !mounted) return;
       if (await file.length() > 10 * 1024 * 1024) {
-        if (mounted) _showMessage('Odaberite manju fotografiju.');
+        if (mounted) context.showMessage('Odaberite manju fotografiju.');
         return;
       }
       final codec = await ui.instantiateImageCodec(
@@ -114,15 +115,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         codec.dispose();
       }
     } on Exception {
-      if (mounted) _showMessage('Fotografija se ne može otvoriti.');
+      if (mounted) context.showMessage('Fotografija se ne može otvoriti.');
     } finally {
       if (mounted) setState(() => _picking = false);
     }
-  }
-
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -280,8 +276,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       ChangePasswordScreen(apiService: widget.apiService),
                 ),
               );
-              if (changed == true && mounted) {
-                _showMessage('Lozinka je promijenjena.');
+              if (changed == true && context.mounted) {
+                context.showMessage('Lozinka je promijenjena.');
               }
             },
           ),

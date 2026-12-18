@@ -9,15 +9,11 @@ class CommunityController {
   final CommunityRepository _repository;
 
   Future<Response> my(Request request) async => jsonResponse(200, {
-    'communities': await _repository.myCommunities(
-      request.context['userId']! as String,
-    ),
+    'communities': await _repository.myCommunities(userIdOf(request)),
   });
 
   Future<Response> discover(Request request) async => jsonResponse(200, {
-    'communities': await _repository.discover(
-      request.context['userId']! as String,
-    ),
+    'communities': await _repository.discover(userIdOf(request)),
   });
 
   Future<Response> create(Request request) async {
@@ -48,24 +44,18 @@ class CommunityController {
       }
     }
 
-    final community = await _repository.create(
-      request.context['userId']! as String,
-      {
-        'name': name,
-        'category': category!,
-        'visibility': visibility!,
-        'event': event,
-      },
-    );
+    final community = await _repository.create(userIdOf(request), {
+      'name': name,
+      'category': category!,
+      'visibility': visibility!,
+      'event': event,
+    });
     return jsonResponse(201, community!);
   }
 
   Future<Response> details(Request request, String id) async {
     if (!isUuid(id)) return jsonResponse(400, {'message': 'Neispravan ID.'});
-    final result = await _repository.details(
-      id,
-      request.context['userId']! as String,
-    );
+    final result = await _repository.details(id, userIdOf(request));
     return result == null
         ? jsonResponse(404, {'message': 'Zajednica nije pronađena.'})
         : jsonResponse(200, result);
@@ -77,11 +67,7 @@ class CommunityController {
     if (event == null) {
       return jsonResponse(422, {'message': 'Provjerite podatke događaja.'});
     }
-    final result = await _repository.createEvent(
-      id,
-      request.context['userId']! as String,
-      event,
-    );
+    final result = await _repository.createEvent(id, userIdOf(request), event);
     return result == null
         ? jsonResponse(404, {'message': 'Zajednica nije pronađena.'})
         : jsonResponse(201, {'event': result});
@@ -91,10 +77,7 @@ class CommunityController {
     if (!isUuid(eventId)) {
       return jsonResponse(400, {'message': 'Neispravan ID događaja.'});
     }
-    final result = await _repository.eventDetails(
-      eventId,
-      request.context['userId']! as String,
-    );
+    final result = await _repository.eventDetails(eventId, userIdOf(request));
     return result == null
         ? jsonResponse(404, {'message': 'Događaj nije pronađen.'})
         : jsonResponse(200, {'event': result});
@@ -123,7 +106,7 @@ class CommunityController {
       });
     }
     final result = await _repository.join(
-      request.context['userId']! as String,
+      userIdOf(request),
       inviteCode: inviteCode,
       communityId: communityId,
     );
@@ -136,16 +119,13 @@ class CommunityController {
 
   Future<Response> leave(Request request, String id) async {
     if (!isUuid(id)) return jsonResponse(400, {'message': 'Neispravan ID.'});
-    await _repository.leave(id, request.context['userId']! as String);
+    await _repository.leave(id, userIdOf(request));
     return Response(204);
   }
 
   Future<Response> regenerateInvite(Request request, String id) async {
     if (!isUuid(id)) return jsonResponse(400, {'message': 'Neispravan ID.'});
-    final invite = await _repository.regenerateInvite(
-      id,
-      request.context['userId']! as String,
-    );
+    final invite = await _repository.regenerateInvite(id, userIdOf(request));
     return invite == null
         ? jsonResponse(404, {
             'message':

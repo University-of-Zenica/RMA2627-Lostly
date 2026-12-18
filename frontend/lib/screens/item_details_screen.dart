@@ -12,6 +12,7 @@ import 'chat_screen.dart';
 import 'incident_screen.dart';
 import 'profile_screen.dart';
 import 'report_item_screen.dart';
+import '../app/messages.dart';
 
 class ItemDetailsScreen extends StatefulWidget {
   const ItemDetailsScreen({
@@ -86,8 +87,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       }
     } on LostlyApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        context.showMessage(error.message);
       }
     }
   }
@@ -110,8 +110,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       }
     } on LostlyApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        context.showMessage(error.message);
       }
     }
   }
@@ -163,8 +162,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       }
     } on LostlyApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        context.showMessage(error.message);
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -227,8 +225,7 @@ class _ItemDetailsScreenState extends State<ItemDetailsScreen> {
       }
     } on LostlyApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+        context.showMessage(error.message);
       }
     } finally {
       if (mounted) setState(() => busy = false);

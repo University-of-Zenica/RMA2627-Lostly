@@ -10,61 +10,113 @@ class AdminController {
   Future<Response> flag(Request request, String id) async {
     final body = await requestBody(request);
     final reason = body?['reason'];
-    if (!isUuid(id) ||
-        !const {
-          'PERSONAL_DATA',
-          'FAKE_REPORT',
-          'SPAM',
-          'WRONG_CATEGORY',
-          'INAPPROPRIATE_CONTENT',
-          'OTHER',
-        }.contains(reason)) {
+    if (!isUuid(id) || !flagReasonLabels.containsKey(reason)) {
       return jsonResponse(422, {});
     }
     final saved = await repository.flag(
       id,
-      request.context['userId']! as String,
+      userIdOf(request),
       reason as String,
     );
     return jsonResponse(saved ? 201 : 409, {'flagged': saved});
   }
 
-  Future<Response> handle(
-    Request request,
-    String resource, [
-    String? id,
-    String? detail,
-  ]) async {
-    final admin = request.context['userId']! as String;
-    if (!await repository.isAdmin(admin)) return jsonResponse(403, {});
-    if (id != null && !isUuid(id)) return jsonResponse(404, {});
-    if (request.method == 'GET') {
-      if (resource == 'reports' && id != null) {
-        final report = await repository.report(id);
-        return report == null
-            ? jsonResponse(404, {})
-            : jsonResponse(200, report);
-      }
-      if (resource == 'moderation') {
-        return jsonResponse(200, {'reports': await repository.moderation()});
-      }
-      if (resource == 'users') {
-        if (detail == 'reports' && id != null) {
-          return jsonResponse(200, {
-            'reports': await repository.userReports(id),
-          });
-        }
-        return jsonResponse(200, {'users': await repository.users()});
-      }
-      if (resource == 'incidents') {
+  Future<Response> moderation(Request request) => _asAdmin(
+    request,
+    null,
+    (_) async => jsonResponse(200, {'reports': await repository.moderation()}),
+  );
+
+  Future<Response> users(Request request) => _asAdmin(
+    request,
+    null,
+    (_) async => jsonResponse(200, {'users': await repository.users()}),
+  );
+
+  Future<Response> userReports(Request request, String id) => _asAdmin(
+    request,
+    id,
+    (_) async =>
+        jsonResponse(200, {'reports': await repository.userReports(id)}),
+  );
+
+  Future<Response> report(Request request, String id) => _asAdmin(request, id, (
+    _,
+  ) async {
+    final report = await repository.report(id);
+    return report == null ? jsonResponse(404, {}) : jsonResponse(200, report);
+  });
+
+  Future<Response> incidents(Request request) => _asAdmin(
+    request,
+    null,
+    (_) async => jsonResponse(200, {'incidents': await repository.incidents()}),
+  );
+
+  Future<Response> incident(Request request, String id) =>
+      _asAdmin(request, id, (_) async {
         final incidents = await repository.incidents(id);
-        if (id == null) return jsonResponse(200, {'incidents': incidents});
         return incidents.isEmpty
             ? jsonResponse(404, {})
             : jsonResponse(200, {'incident': incidents.single});
-      }
-    }
-    if (request.method != 'POST' || id == null) return jsonResponse(404, {});
+      });
+
+  Future<Response> moderate(Request request, String id) => _act(
+    request,
+    id,
+    const {'dismiss', 'remove'},
+    (admin, action, note, body) =>
+        repository.moderate(id, admin, action, body['warn'] == true),
+  );
+
+  Future<Response> manageUser(Request request, String id) => _act(
+    request,
+    id,
+    const {'warn', 'suspend', 'restore'},
+    noteRequiredFor: 'warn',
+    (admin, action, note, _) => repository.manageUser(
+      id,
+      admin,
+      action,
+      note.isEmpty ? 'Upozorenje administratora' : note,
+    ),
+  );
+
+  Future<Response> review(Request request, String id) => _act(
+    request,
+    id,
+    const {'stolen', 'request_info', 'remove', 'dismiss'},
+    noteRequiredFor: 'request_info',
+    (admin, action, note, _) =>
+        repository.review(id, admin, action, note.isEmpty ? action : note),
+  );
+
+  /// Runs [handle] for an administrator; [id], when given, must be a UUID.
+  Future<Response> _asAdmin(
+    Request request,
+    String? id,
+    Future<Response> Function(String admin) handle,
+  ) async {
+    final admin = userIdOf(request);
+    if (!await repository.isAdmin(admin)) return jsonResponse(403, {});
+    if (id != null && !isUuid(id)) return jsonResponse(404, {});
+    return handle(admin);
+  }
+
+  /// Reads `{action, reason}` and runs one of the allowed [actions].
+  Future<Response> _act(
+    Request request,
+    String id,
+    Set<String> actions,
+    Future<bool> Function(
+      String admin,
+      String action,
+      String note,
+      Map<String, dynamic> body,
+    )
+    save, {
+    String? noteRequiredFor,
+  }) => _asAdmin(request, id, (admin) async {
     final body = await requestBody(request);
     final action = body?['action'];
     final reason = body?['reason'];
@@ -73,49 +125,16 @@ class AdminController {
       return jsonResponse(422, {});
     }
     final note = (reason as String?)?.trim() ?? '';
-    if (note.isEmpty &&
-        ((resource == 'incidents' && action == 'request_info') ||
-            (resource == 'users' && action == 'warn'))) {
+    if (note.isEmpty && action == noteRequiredFor) {
       return jsonResponse(422, {'message': 'Unesite poruku.'});
     }
-    final bool saved;
-    if (resource == 'moderation' &&
-        const {'dismiss', 'remove'}.contains(action)) {
-      saved = await repository.moderate(
-        id,
-        admin,
-        action,
-        body?['warn'] == true,
-      );
-    } else if (resource == 'users' &&
-        const {'warn', 'suspend', 'restore'}.contains(action)) {
-      saved = await repository.manageUser(
-        id,
-        admin,
-        action,
-        note.isEmpty ? 'Upozorenje administratora' : note,
-      );
-    } else if (resource == 'incidents' &&
-        const {
-          'stolen',
-          'request_info',
-          'remove',
-          'dismiss',
-        }.contains(action)) {
-      saved = await repository.review(
-        id,
-        admin,
-        action,
-        note.isEmpty ? action : note,
-      );
-    } else {
-      return jsonResponse(422, {});
-    }
+    if (!actions.contains(action)) return jsonResponse(422, {});
+    final saved = await save(admin, action, note, body!);
     return jsonResponse(saved ? 200 : 409, {
       'updated': saved,
       if (!saved)
         'message':
             'Ova stavka je već obrađena. Osvježite listu i pokušajte ponovo.',
     });
-  }
+  });
 }

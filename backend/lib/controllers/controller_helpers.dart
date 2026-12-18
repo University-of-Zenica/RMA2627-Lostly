@@ -23,6 +23,24 @@ Response jsonResponse(int statusCode, Object body) => Response(
   headers: {'content-type': 'application/json; charset=utf-8'},
 );
 
-bool isUuid(String value) => RegExp(
-  r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
-).hasMatch(value);
+/// Whether [bytes] start like a JPEG, PNG, GIF, WebP or HEIC/HEIF image.
+bool isImage(List<int> bytes) {
+  if (bytes.length < 12) return false;
+  bool at(int offset, String text) =>
+      String.fromCharCodes(bytes.sublist(offset, offset + text.length)) == text;
+  return (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) ||
+      (bytes[0] == 0x89 && at(1, 'PNG')) ||
+      at(0, 'GIF8') ||
+      (at(0, 'RIFF') && at(8, 'WEBP')) ||
+      at(4, 'ftyp');
+}
+
+final _uuid = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  caseSensitive: false,
+);
+
+bool isUuid(Object? value) => value is String && _uuid.hasMatch(value);
+
+/// The signed-in user's id, set by the auth middleware.
+String userIdOf(Request request) => request.context['userId']! as String;

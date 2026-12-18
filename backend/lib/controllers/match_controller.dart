@@ -11,12 +11,12 @@ class MatchController {
   final ChatRepository _chatRepository;
 
   Future<Response> summary(Request request) async {
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     return jsonResponse(200, await _repository.getPendingSummary(userId));
   }
 
   Future<Response> list(Request request) async {
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final lostItemId = request.url.queryParameters['lost_item_id'];
     if (lostItemId != null && !isUuid(lostItemId)) {
       return jsonResponse(422, {'message': 'Prijava nije ispravna.'});
@@ -29,16 +29,13 @@ class MatchController {
 
   Future<Response> details(Request request, String id) async {
     if (!isUuid(id)) return _notFound();
-    final match = await _repository.details(
-      id,
-      request.context['userId']! as String,
-    );
+    final match = await _repository.details(id, userIdOf(request));
     return match == null ? _notFound() : jsonResponse(200, {'match': match});
   }
 
   Future<Response> claim(Request request, String id) async {
     if (!isUuid(id)) return _notFound();
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final match = await _repository.claim(id, userId);
     if (match == null) return _notFound();
 
@@ -51,8 +48,7 @@ class MatchController {
   }
 
   Future<Response> dismiss(Request request, String id) async {
-    if (!isUuid(id) ||
-        !await _repository.dismiss(id, request.context['userId']! as String)) {
+    if (!isUuid(id) || !await _repository.dismiss(id, userIdOf(request))) {
       return _notFound();
     }
     return jsonResponse(200, {'dismissed': true});

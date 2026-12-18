@@ -15,6 +15,7 @@ import 'chat_screen.dart';
 import 'communities_screen.dart';
 import 'map_screen.dart';
 import 'profile_screen.dart';
+import '../app/messages.dart';
 
 enum _Filter { all, unread, requests }
 
@@ -65,8 +66,7 @@ class _ChatListScreenState extends State<ChatListScreen> {
   }
 
   void _showSoon(String feature) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$feature uskoro stiže.')));
+      context.showMessage('$feature uskoro stiže.');
 
   void _onDestination(int index) {
     if (index == 0) {

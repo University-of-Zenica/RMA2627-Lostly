@@ -17,6 +17,12 @@ class PasswordHasher {
         '${base64Url.encode(derivedKey).replaceAll('=', '')}';
   }
 
+  /// A short digest of a stored hash. Tokens carry it, so they stop working
+  /// once the password (and so the hash) changes.
+  static String fingerprint(String encodedHash) => base64Url
+      .encode(sha256.convert(utf8.encode(encodedHash)).bytes.sublist(0, 12))
+      .replaceAll('=', '');
+
   static bool verify(String password, String encodedHash) {
     final parts = encodedHash.split(r'$');
     if (parts.length != 4 || parts[0] != 'pbkdf2_sha256') return false;

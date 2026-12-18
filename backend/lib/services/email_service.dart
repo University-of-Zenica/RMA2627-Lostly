@@ -18,7 +18,7 @@ class EmailService {
         'to': [email],
         'subject': 'Nova lozinka za Lostly',
         'html':
-            '<p><a href="$link">Postavite novu lozinku</a></p>'
+            '<p><a href="${htmlEscape.convert(link)}">Postavite novu lozinku</a></p>'
             '<p>Link važi 15 minuta.</p>',
       }),
     );

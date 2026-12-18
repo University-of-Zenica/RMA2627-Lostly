@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../controllers/controller_helpers.dart';
+
 class ReportSubmission {
   const ReportSubmission(this.data);
 
@@ -75,13 +77,6 @@ class ReportSubmission {
         key: (body[key] as String?)?.trim(),
     });
   }
-
-  static bool isUuid(Object? value) =>
-      value is String &&
-      RegExp(
-        r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
-        caseSensitive: false,
-      ).hasMatch(value);
 
   static bool _text(Object? value, int max, {bool required = false}) =>
       value == null

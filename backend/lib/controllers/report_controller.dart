@@ -2,18 +2,20 @@ import 'dart:convert';
 
 import 'package:shelf/shelf.dart';
 
+import '../repositories/incident_repository.dart';
 import '../repositories/report_repository.dart';
 import '../models/report_submission.dart';
 import '../services/media_storage.dart';
 import 'controller_helpers.dart';
 
 class ReportController {
-  ReportController(this._repository);
+  ReportController(this._repository, this._incidents);
 
   final ReportRepository _repository;
+  final IncidentRepository _incidents;
 
   Future<Response> publicationOptions(Request request) async {
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     return jsonResponse(200, {
       'destinations': await _repository.publicationOptions(userId),
     });
@@ -30,7 +32,7 @@ class ReportController {
         'message': 'Provjerite podatke o predmetu, lokaciju i fotografije.',
       });
     }
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final Map<String, Object?>? report;
     try {
       report = await _repository.publish(userId, submission);
@@ -125,29 +127,29 @@ class ReportController {
   }
 
   Future<Response> mine(Request request) async {
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final reports = await _repository.userReports(userId);
     return jsonResponse(200, {'reports': reports});
   }
 
   Future<Response> summary(Request request) async {
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     return jsonResponse(200, await _repository.userSummary(userId));
   }
 
   Future<Response> matches(Request request, String reportId) async {
-    if (!_isUuid(reportId)) {
+    if (!isUuid(reportId)) {
       return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
     }
     final matches = await _repository.reportMatches(
       reportId: reportId,
-      userId: request.context['userId']! as String,
+      userId: userIdOf(request),
     );
     return jsonResponse(200, {'matches': matches});
   }
 
   Future<Response> close(Request request, String reportId) async {
-    if (!_isUuid(reportId)) {
+    if (!isUuid(reportId)) {
       return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
     }
     final body = await requestBody(request);
@@ -161,7 +163,7 @@ class ReportController {
       return jsonResponse(422, {'message': 'Odaberite razlog zatvaranja.'});
     }
 
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final closed = await _repository.closeReport(
       reportId: reportId,
       userId: userId,
@@ -174,7 +176,7 @@ class ReportController {
   }
 
   Future<Response> update(Request request, String reportId) async {
-    if (!_isUuid(reportId)) {
+    if (!isUuid(reportId)) {
       return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
     }
     final body = await requestBody(request);
@@ -196,7 +198,7 @@ class ReportController {
     final description = rawDescription is String ? rawDescription : null;
     final location = rawLocation is String ? rawLocation : null;
 
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final updated = await _repository.updateReport(
       reportId: reportId,
       userId: userId,
@@ -224,9 +226,9 @@ class ReportController {
     final photos = body['photos'];
     final latitude = body['latitude'];
     final longitude = body['longitude'];
-    if (!_isUuid(reportId) ||
+    if (!isUuid(reportId) ||
         id is! String ||
-        !_isUuid(id) ||
+        !isUuid(id) ||
         !const {
           'POTENTIAL_THEFT',
           'ABUSE',
@@ -250,9 +252,9 @@ class ReportController {
       return jsonResponse(422, {});
     }
     body['occurredAt'] = occurredAt.toUtc().toIso8601String();
-    final user = request.context['userId']! as String;
-    await _repository.createIncident(reportId, user, body);
-    final saved = await _repository.incidents(user, id: id, reportId: reportId);
+    final user = userIdOf(request);
+    await _incidents.createIncident(reportId, user, body);
+    final saved = await _incidents.incidents(user, id: id, reportId: reportId);
     return saved.isEmpty
         ? jsonResponse(404, {})
         : jsonResponse(201, saved.single);
@@ -276,11 +278,8 @@ class ReportController {
   }
 
   Future<Response> incidents(Request request, [String? id]) async {
-    if (id != null && !_isUuid(id)) return jsonResponse(404, {});
-    final result = await _repository.incidents(
-      request.context['userId']! as String,
-      id: id,
-    );
+    if (id != null && !isUuid(id)) return jsonResponse(404, {});
+    final result = await _incidents.incidents(userIdOf(request), id: id);
     if (id == null) return jsonResponse(200, {'incidents': result});
     return result.isEmpty
         ? jsonResponse(404, {})
@@ -288,7 +287,7 @@ class ReportController {
   }
 
   Future<Response> replyToIncident(Request request, String id) async {
-    if (!_isUuid(id)) return jsonResponse(404, {});
+    if (!isUuid(id)) return jsonResponse(404, {});
     final body = await requestBody(request);
     final message = body?['message'];
     if (message is! String ||
@@ -296,8 +295,8 @@ class ReportController {
         message.trim().length > 2000) {
       return jsonResponse(422, {'message': 'Unesite odgovor.'});
     }
-    final saved = await _repository.replyToIncident(
-      request.context['userId']! as String,
+    final saved = await _incidents.replyToIncident(
+      userIdOf(request),
       id,
       message.trim(),
     );
@@ -310,11 +309,11 @@ class ReportController {
   }
 
   Future<Response> flagPotentialTheft(Request request, String reportId) async {
-    if (!_isUuid(reportId)) {
+    if (!isUuid(reportId)) {
       return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
     }
-    final userId = request.context['userId']! as String;
-    final flagged = await _repository.flagPotentialTheft(
+    final userId = userIdOf(request);
+    final flagged = await _incidents.flagPotentialTheft(
       reportId: reportId,
       userId: userId,
     );
@@ -326,18 +325,11 @@ class ReportController {
     return jsonResponse(201, {'flagged': true});
   }
 
-  bool _isUuid(String value) => RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
-  ).hasMatch(value);
-
   Future<Response> details(Request request, String id) async {
-    if (!ReportSubmission.isUuid(id)) {
+    if (!isUuid(id)) {
       return jsonResponse(400, {'message': 'Neispravan ID.'});
     }
-    final result = await _repository.details(
-      id,
-      request.context['userId']! as String,
-    );
+    final result = await _repository.details(id, userIdOf(request));
     return result == null
         ? jsonResponse(404, {'message': 'Prijava nije dostupna.'})
         : jsonResponse(200, result);
@@ -347,8 +339,8 @@ class ReportController {
     final body = await requestBody(request);
     final match = body?['matchId'];
     final message = body?['message'];
-    if (!ReportSubmission.isUuid(id) ||
-        !ReportSubmission.isUuid(match) ||
+    if (!isUuid(id) ||
+        !isUuid(match) ||
         message is! String ||
         message.trim().isEmpty ||
         message.length > 500) {
@@ -359,7 +351,7 @@ class ReportController {
     final ok = await _repository.requestPickup(
       id,
       match as String,
-      request.context['userId']! as String,
+      userIdOf(request),
       message.trim(),
     );
     return ok

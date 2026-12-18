@@ -14,6 +14,11 @@ import '../controllers/user_settings_controller.dart';
 import '../middleware/auth_middleware.dart';
 import '../services/jwt_service.dart';
 
+/// Endpoints that work without signing in. Everything else needs a token.
+final _publicPaths = RegExp(
+  r'^api/(health|auth/[a-z-]+|categories|communities/invites/preview/[^/]+)$',
+);
+
 class ApiRoutes {
   ApiRoutes({
     required this.healthController,
@@ -41,223 +46,100 @@ class ApiRoutes {
   final CommunityController communityController;
   final JwtService jwtService;
 
-  Router get router {
-    final router = Router();
-    router.get('/api/health', healthController.health);
-    router.get(
-      '/api/admin/<resource>',
-      (request, resource) => _protected(
-        (request) => adminController.handle(request, resource),
-      )(request),
-    );
-    router.get(
-      '/api/admin/<resource>/<id>',
-      (request, resource, id) => _protected(
-        (request) => adminController.handle(request, resource, id),
-      )(request),
-    );
-    router.get(
-      '/api/admin/users/<id>/reports',
-      (request, id) => _protected(
-        (request) => adminController.handle(request, 'users', id, 'reports'),
-      )(request),
-    );
-    router.post(
-      '/api/admin/<resource>/<id>',
-      (request, resource, id) => _protected(
-        (request) => adminController.handle(request, resource, id),
-      )(request),
-    );
-    router.post(
-      '/api/reports/<id>/flag',
-      (request, id) =>
-          _protected((request) => adminController.flag(request, id))(request),
-    );
-    router.post('/api/auth/register', authController.register);
-    router.post('/api/auth/login', authController.login);
-    router.post('/api/auth/forgot-password', authController.forgotPassword);
-    router.get('/api/auth/reset-password', authController.resetPasswordPage);
-    router.post('/api/auth/reset-password', authController.resetPassword);
-    router.get('/api/categories', catalogController.categories);
-    router.get('/api/groups', catalogController.groups);
-    router.get('/api/events', _protected(catalogController.events));
-    router.get('/api/communities/my', _protected(communityController.my));
-    router.get(
-      '/api/communities/discover',
-      _protected(communityController.discover),
-    );
-    router.post('/api/communities', _protected(communityController.create));
-    router.get(
-      '/api/communities/invites/preview/<code>',
-      (request, code) => communityController.previewInvite(request, code),
-    );
-    router.post('/api/communities/join', _protected(communityController.join));
-    router.delete(
-      '/api/communities/<id>/membership',
-      (request, id) => _protected(
-        (request) => communityController.leave(request, id),
-      )(request),
-    );
-    router.get(
-      '/api/communities/events/<eventId>',
-      (request, eventId) => _protected(
-        (request) => communityController.eventDetails(request, eventId),
-      )(request),
-    );
-    router.post(
-      '/api/communities/<id>/events',
-      (request, id) => _protected(
-        (request) => communityController.createEvent(request, id),
-      )(request),
-    );
-    router.post(
-      '/api/communities/<id>/invites/regenerate',
-      (request, id) => _protected(
-        (request) => communityController.regenerateInvite(request, id),
-      )(request),
-    );
-    router.get(
-      '/api/communities/<id>',
-      (request, id) => _protected(
-        (request) => communityController.details(request, id),
-      )(request),
-    );
-    router.get(
-      '/api/reports',
-      (Request request) => request.headers.containsKey('authorization')
-          ? _protected(reportController.list)(request)
-          : reportController.list(request),
-    );
-    router.post('/api/reports', _protected(reportController.publish));
-    router.get(
-      '/api/reports/publication-options',
-      _protected(reportController.publicationOptions),
-    );
-    router.patch(
-      '/api/users/me/nearby-location',
-      _protected(userSettingsController.updateNearbyLocation),
-    );
-    router.get('/api/matches/summary', _protected(matchController.summary));
-    router.get('/api/matches', _protected(matchController.list));
-    router.get(
-      '/api/matches/<id>',
-      (request, id) => _protected(
-        (request) => matchController.details(request, id),
-      )(request),
-    );
-    router.post(
-      '/api/matches/<id>/claim',
-      (request, id) =>
-          _protected((request) => matchController.claim(request, id))(request),
-    );
-    router.post(
-      '/api/matches/<id>/dismiss',
-      (request, id) => _protected(
-        (request) => matchController.dismiss(request, id),
-      )(request),
-    );
-    router.get('/api/users/me/reports', _protected(reportController.mine));
-    router.get('/api/users/me/summary', _protected(reportController.summary));
-    router.get(
-      '/api/users/me/notifications',
-      _protected(notificationController.list),
-    );
-    router.patch(
-      '/api/users/me/notifications',
-      _protected(notificationController.markRead),
-    );
-    router.get(
-      '/api/users/me/settings',
-      _protected(userSettingsController.get),
-    );
-    router.get(
-      '/api/reports/<reportId>/matches',
-      (request, reportId) => _protected(
-        (request) => reportController.matches(request, reportId),
-      )(request),
-    );
-    router.patch('/api/users/me', _protected(authController.updateProfile));
-    router.delete('/api/users/me', _protected(authController.deleteAccount));
-    router.patch(
-      '/api/users/me/password',
-      _protected(authController.changePassword),
-    );
-    router.patch(
-      '/api/users/me/settings',
-      _protected(userSettingsController.update),
-    );
-    router.patch(
-      '/api/reports/<reportId>',
-      (request, reportId) => _protected(
-        (request) => reportController.update(request, reportId),
-      )(request),
-    );
-    router.post(
-      '/api/reports/<reportId>/close',
-      (request, reportId) => _protected(
-        (request) => reportController.close(request, reportId),
-      )(request),
-    );
-    router.post(
-      '/api/reports/<reportId>/incident',
-      (request, reportId) => _protected(
-        (request) => reportController.flagPotentialTheft(request, reportId),
-      )(request),
-    );
-    router.post(
-      '/api/reports/<id>/incidents',
-      (Request request, String id) => _protected(
-        (request) => reportController.createIncident(request, id),
-      )(request),
-    );
-    router.get('/api/incidents', _protected(reportController.incidents));
-    router.post(
-      '/api/incidents/<id>/reply',
-      (Request request, String id) => _protected(
-        (request) => reportController.replyToIncident(request, id),
-      )(request),
-    );
-    router.get(
-      '/api/incidents/<id>',
-      (Request request, String id) => _protected(
-        (request) => reportController.incidents(request, id),
-      )(request),
-    );
-    router.get('/api/conversations', _protected(chatController.list));
-    router.post('/api/conversations', _protected(chatController.open));
-    router.get(
-      '/api/conversations/<id>/messages',
-      (request, id) => _protected(
-        (request) => chatController.messages(request, id),
-      )(request),
-    );
-    router.post(
-      '/api/conversations/<id>/messages',
-      (request, id) =>
-          _protected((request) => chatController.send(request, id))(request),
-    );
-    router.get(
-      '/api/messages/<id>/image',
-      (request, id) =>
-          _protected((request) => chatController.image(request, id))(request),
-    );
-    router.get('/api/conversations/unread', _protected(chatController.unread));
-    router.get(
-      '/api/reports/<reportId>',
-      (request, id) => _protected(
-        (request) => reportController.details(request, id),
-      )(request),
-    );
-    router.post(
-      '/api/reports/<id>/pickup',
-      (request, id) => _protected(
-        (request) => reportController.pickup(request, id),
-      )(request),
-    );
-    return router;
+  Handler get handler {
+    final signedIn = authMiddleware(jwtService, authController.isActive);
+    final routes = router.call;
+    final protectedRoutes = signedIn(routes);
+    return (request) {
+      final path = request.url.path;
+      final public =
+          _publicPaths.hasMatch(path) ||
+          // Anyone can browse reports; a token adds the viewer's own access.
+          (path == 'api/reports' &&
+              request.method == 'GET' &&
+              !request.headers.containsKey('authorization'));
+      return public ? routes(request) : protectedRoutes(request);
+    };
   }
 
-  Handler _protected(Handler handler) => Pipeline()
-      .addMiddleware(authMiddleware(jwtService, authController.isActive))
-      .addHandler(handler);
+  Router get router {
+    final router = Router();
+    final admin = adminController;
+    final auth = authController;
+    final catalog = catalogController;
+    final chat = chatController;
+    final community = communityController;
+    final match = matchController;
+    final notifications = notificationController;
+    final report = reportController;
+    final settings = userSettingsController;
+
+    router
+      ..get('/api/health', healthController.health)
+      ..get('/api/admin/moderation', admin.moderation)
+      ..get('/api/admin/users', admin.users)
+      ..get('/api/admin/incidents', admin.incidents)
+      ..get('/api/admin/reports/<id>', admin.report)
+      ..get('/api/admin/incidents/<id>', admin.incident)
+      ..get('/api/admin/users/<id>/reports', admin.userReports)
+      ..post('/api/admin/moderation/<id>', admin.moderate)
+      ..post('/api/admin/users/<id>', admin.manageUser)
+      ..post('/api/admin/incidents/<id>', admin.review)
+      ..post('/api/reports/<id>/flag', admin.flag)
+      ..post('/api/auth/register', auth.register)
+      ..post('/api/auth/login', auth.login)
+      ..post('/api/auth/forgot-password', auth.forgotPassword)
+      ..get('/api/auth/reset-password', auth.resetPasswordPage)
+      ..post('/api/auth/reset-password', auth.resetPassword)
+      ..get('/api/categories', catalog.categories)
+      ..get('/api/events', catalog.events)
+      ..get('/api/communities/my', community.my)
+      ..get('/api/communities/discover', community.discover)
+      ..post('/api/communities', community.create)
+      ..get('/api/communities/invites/preview/<code>', community.previewInvite)
+      ..post('/api/communities/join', community.join)
+      ..delete('/api/communities/<id>/membership', community.leave)
+      ..get('/api/communities/events/<eventId>', community.eventDetails)
+      ..post('/api/communities/<id>/events', community.createEvent)
+      ..post(
+        '/api/communities/<id>/invites/regenerate',
+        community.regenerateInvite,
+      )
+      ..get('/api/communities/<id>', community.details)
+      ..get('/api/reports', report.list)
+      ..post('/api/reports', report.publish)
+      ..get('/api/reports/publication-options', report.publicationOptions)
+      ..patch('/api/users/me/nearby-location', settings.updateNearbyLocation)
+      ..get('/api/matches/summary', match.summary)
+      ..get('/api/matches', match.list)
+      ..get('/api/matches/<id>', match.details)
+      ..post('/api/matches/<id>/claim', match.claim)
+      ..post('/api/matches/<id>/dismiss', match.dismiss)
+      ..get('/api/users/me/reports', report.mine)
+      ..get('/api/users/me/summary', report.summary)
+      ..get('/api/users/me/notifications', notifications.list)
+      ..patch('/api/users/me/notifications', notifications.markRead)
+      ..get('/api/users/me/settings', settings.get)
+      ..get('/api/reports/<reportId>/matches', report.matches)
+      ..patch('/api/users/me', auth.updateProfile)
+      ..delete('/api/users/me', auth.deleteAccount)
+      ..patch('/api/users/me/password', auth.changePassword)
+      ..patch('/api/users/me/settings', settings.update)
+      ..patch('/api/reports/<reportId>', report.update)
+      ..post('/api/reports/<reportId>/close', report.close)
+      ..post('/api/reports/<reportId>/incident', report.flagPotentialTheft)
+      ..post('/api/reports/<id>/incidents', report.createIncident)
+      ..get('/api/incidents', report.incidents)
+      ..post('/api/incidents/<id>/reply', report.replyToIncident)
+      ..get('/api/incidents/<id>', report.incidents)
+      ..get('/api/conversations', chat.list)
+      ..post('/api/conversations', chat.open)
+      ..get('/api/conversations/<id>/messages', chat.messages)
+      ..post('/api/conversations/<id>/messages', chat.send)
+      ..get('/api/messages/<id>/image', chat.image)
+      ..get('/api/conversations/unread', chat.unread)
+      ..get('/api/reports/<reportId>', report.details)
+      ..post('/api/reports/<id>/pickup', report.pickup);
+    return router;
+  }
 }

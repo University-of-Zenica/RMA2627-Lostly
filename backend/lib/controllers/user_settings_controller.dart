@@ -22,7 +22,7 @@ class UserSettingsController {
       return jsonResponse(422, {'message': 'Lokacija nije ispravna.'});
     }
     await _repository.updateNearbyLocation(
-      request.context['userId']! as String,
+      userIdOf(request),
       latitude.toDouble(),
       longitude.toDouble(),
     );
@@ -30,7 +30,7 @@ class UserSettingsController {
   }
 
   Future<Response> get(Request request) async {
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final settings = await _repository.get(userId);
     return jsonResponse(200, {'settings': settings.toJson()});
   }
@@ -57,7 +57,7 @@ class UserSettingsController {
       themeMode: body['themeMode']! as String,
       language: body['language']! as String,
     );
-    final userId = request.context['userId']! as String;
+    final userId = userIdOf(request);
     final updated = await _repository.update(userId, settings);
     return jsonResponse(200, {'settings': updated.toJson()});
   }

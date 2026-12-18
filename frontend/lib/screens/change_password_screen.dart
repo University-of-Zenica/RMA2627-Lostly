@@ -5,6 +5,7 @@ import '../app/language.dart';
 import 'package:flutter/material.dart';
 
 import '../services/lostly_api_service.dart';
+import '../app/messages.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key, required this.apiService});
@@ -57,9 +58,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     }
   }
 
-  void _message(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+  void _message(String message) => context.showMessage(message);
 
   @override
   Widget build(BuildContext context) => Scaffold(

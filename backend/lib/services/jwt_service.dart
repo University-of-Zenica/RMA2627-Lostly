@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../controllers/controller_helpers.dart';
 import '../models/user.dart';
+import 'password_hasher.dart';
 
 class JwtService {
   JwtService(
@@ -28,7 +30,9 @@ class JwtService {
     clock: _clock,
   );
 
-  String issue(User user) {
+  /// Issues a token. With [passwordHash] the token is tied to the current
+  /// password and is only accepted until it changes.
+  String issue(User user, {String? passwordHash}) {
     final issuedAt = _clock().millisecondsSinceEpoch ~/ 1000;
     final header = _encode({'alg': 'HS256', 'typ': 'JWT'});
     final payload = _encode({
@@ -36,13 +40,18 @@ class JwtService {
       'sub': user.id,
       'iat': issuedAt,
       'exp': issuedAt + lifetime.inSeconds,
+      if (passwordHash != null) 'pwd': PasswordHasher.fingerprint(passwordHash),
     });
     final unsignedToken = '$header.$payload';
     final signature = Hmac(sha256, _secret).convert(utf8.encode(unsignedToken));
     return '$unsignedToken.${base64Url.encode(signature.bytes).replaceAll('=', '')}';
   }
 
-  String? verify(String token) {
+  /// The user id of a valid token, or null.
+  String? verify(String token) => claims(token)?.userId;
+
+  /// The user id and password fingerprint of a valid token, or null.
+  ({String userId, String? password})? claims(String token) {
     if (token.length > 4096) return null;
     final parts = token.split('.');
     if (parts.length != 3) return null;
@@ -63,7 +72,7 @@ class JwtService {
       if (issuedAt is! int ||
           expiresAt is! int ||
           userId is! String ||
-          !_isUuid(userId) ||
+          !isUuid(userId) ||
           issuedAt > now + 60 ||
           expiresAt <= now ||
           expiresAt - issuedAt > lifetime.inSeconds) {
@@ -80,7 +89,10 @@ class JwtService {
       for (var index = 0; index < expected.length; index++) {
         difference |= expected[index] ^ supplied[index];
       }
-      return difference == 0 ? userId : null;
+      final password = claims['pwd'];
+      return difference == 0
+          ? (userId: userId, password: password is String ? password : null)
+          : null;
     } on FormatException {
       return null;
     }
@@ -98,8 +110,4 @@ class JwtService {
     }
     return decoded;
   }
-
-  static bool _isUuid(String value) => RegExp(
-    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
-  ).hasMatch(value);
 }

@@ -6,6 +6,7 @@ import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
 import 'admin_users_screen.dart';
 import 'admin_report_detail.dart';
+import '../app/messages.dart';
 
 String moderationReason(BuildContext context, String reason) =>
     switch (reason) {
@@ -348,9 +349,7 @@ class _ModerationDetailState extends State<_ModerationDetail> {
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(adminErrorMessage(context, error))),
-        );
+        context.showMessage(adminErrorMessage(context, error));
         setState(() => busy = false);
       }
     }

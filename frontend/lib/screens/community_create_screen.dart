@@ -7,6 +7,7 @@ import '../components/community_layout.dart';
 import '../components/profile_surface.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import '../app/messages.dart';
 
 class CommunityCreateScreen extends StatefulWidget {
   const CommunityCreateScreen({super.key, required this.api});
@@ -135,12 +136,7 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
     }
   }
 
-  void _message(String message) =>
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-
-  String _date(DateTime value) =>
-      MaterialLocalizations.of(context).formatShortDate(value);
+  void _message(String message) => context.showMessage(message);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -299,7 +295,7 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
                                     Expanded(
                                       child: _dateButton(
                                         context.tr('Početak', 'Starts'),
-                                        _date(_startsAt),
+                                        shortDate(context, _startsAt),
                                         () => _pickDate(start: true),
                                       ),
                                     ),
@@ -307,7 +303,7 @@ class _CommunityCreateScreenState extends State<CommunityCreateScreen> {
                                     Expanded(
                                       child: _dateButton(
                                         context.tr('Kraj', 'Ends'),
-                                        _date(_endsAt),
+                                        shortDate(context, _endsAt),
                                         () => _pickDate(start: false),
                                       ),
                                     ),

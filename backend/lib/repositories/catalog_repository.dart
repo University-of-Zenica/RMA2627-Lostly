@@ -41,11 +41,4 @@ class CatalogRepository {
         },
     ];
   }
-
-  Future<List<Object?>> getPublicGroups() async {
-    final result = await _database.execute(
-      'SELECT name FROM groups WHERE is_private = FALSE ORDER BY name',
-    );
-    return result.map((row) => row[0]).toList();
-  }
 }

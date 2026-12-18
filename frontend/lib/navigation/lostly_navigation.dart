@@ -14,9 +14,8 @@ class ReportSuccessHomeAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TextButton(
-    onPressed: () => Navigator.of(context).popUntil(
-      (route) => route.settings.name == '/home' || route.isFirst,
-    ),
+    onPressed: () => Navigator.of(context)
+        .popUntil((route) => route.settings.name == '/home' || route.isFirst),
     style: TextButton.styleFrom(
       foregroundColor: foregroundColor,
       minimumSize: const Size.fromHeight(48),
