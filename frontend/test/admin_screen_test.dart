@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lostly/app/language.dart';
 import 'package:lostly/models/lostly_user.dart';
+import 'package:lostly/screens/admin_report_detail.dart';
 import 'package:lostly/screens/admin_screen.dart';
 import 'package:lostly/services/lostly_api_service.dart';
 import 'package:lostly/theme/theme.dart';
@@ -45,7 +46,7 @@ void main() {
                   {
                     'id': 'incident',
                     'title': 'Safety fixture',
-                          'type': 'POTENTIAL_THEFT',
+                    'type': 'POTENTIAL_THEFT',
                     'status': 'OPEN',
                     'createdAt': stamp,
                     'photoCount': 0,
@@ -103,4 +104,44 @@ void main() {
       });
     }
   }
+
+  testWidgets('admin message dialog closes without using a disposed field', (
+    tester,
+  ) async {
+    String? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              result = await showAdminReasonDialog(
+                context,
+                title: 'Request information',
+                fieldLabel: 'Message to the user',
+                required: true,
+              );
+            },
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final confirm = find.widgetWithText(FilledButton, 'Potvrdi');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+
+    await tester.enterText(find.byType(TextField), '  Send a receipt photo  ');
+    await tester.pump();
+    await tester.tap(confirm);
+    // Step through the closing animation frame by frame.
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pumpAndSettle();
+
+    expect(result, 'Send a receipt photo');
+    expect(tester.takeException(), isNull);
+  });
 }

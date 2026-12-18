@@ -217,53 +217,50 @@ class _AdminIncidentState extends State<_AdminIncident> {
   }
 
   Future<void> act(String action, String label) async {
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(label),
-        content: TextField(
-          controller: controller,
-          maxLines: 3,
-          decoration: InputDecoration(
-            labelText: context.tr('Razlog', 'Reason'),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const LocalizedText('Odustani', 'Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const LocalizedText('Potvrdi', 'Confirm'),
-          ),
-        ],
-      ),
+    final requestInfo = action == 'request_info';
+    final reason = await showAdminReasonDialog(
+      context,
+      title: label,
+      required: requestInfo,
+      description: requestInfo
+          ? context.tr(
+              'Korisnik će dobiti obavijest i moći će odgovoriti na poruku.',
+              'The user is notified and can reply to your message.',
+            )
+          : null,
+      fieldLabel: requestInfo
+          ? context.tr('Poruka korisniku', 'Message to the user')
+          : context.tr('Razlog (neobavezno)', 'Reason (optional)'),
     );
-    controller.dispose();
     if (reason == null || !mounted) return;
     setState(() => busy = true);
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await widget.api.adminRequest(
         'POST',
         '/admin/incidents/${widget.id}',
         body: {'action': action, if (reason.isNotEmpty) 'reason': reason},
       );
-      if (mounted) Navigator.pop(context);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: LocalizedText(
-              'Obrada nije uspjela.',
-              'Could not process the incident.',
-            ),
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            requestInfo
+                ? context.tr(
+                    'Zahtjev za podacima je poslan.',
+                    'Information request sent.',
+                  )
+                : context.tr('Prijava je obrađena.', 'Report processed.'),
           ),
-        );
-        setState(() => busy = false);
-      }
+        ),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(adminErrorMessage(context, error))),
+      );
+      setState(() => busy = false);
     }
   }
 
@@ -432,6 +429,32 @@ class _AdminIncidentState extends State<_AdminIncident> {
                 ),
               ),
             ),
+            if ((entry['infoRequest'] as String?)?.isNotEmpty == true) ...[
+              const SizedBox(height: 12),
+              incidentNotice(
+                context,
+                Icons.help_outline,
+                '${context.tr('Traženi podaci', 'Information requested')}: ${entry['infoRequest']}',
+                warning: entry['status'] == 'NEEDS_INFO',
+              ),
+            ],
+            if ((entry['infoReply'] as String?)?.isNotEmpty == true) ...[
+              const SizedBox(height: 12),
+              incidentNotice(
+                context,
+                Icons.reply_outlined,
+                '${context.tr('Odgovor korisnika', 'User reply')}: ${entry['infoReply']}',
+              ),
+            ] else if (entry['status'] == 'NEEDS_INFO') ...[
+              const SizedBox(height: 8),
+              Text(
+                context.tr(
+                  'Čeka se odgovor korisnika.',
+                  'Waiting for the user to reply.',
+                ),
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ],
             if (prior > 0) ...[
               const SizedBox(height: 12),
               incidentNotice(

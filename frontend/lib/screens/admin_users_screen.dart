@@ -170,54 +170,45 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       await showPosts(user);
       return;
     }
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          action == 'warn'
-              ? context.tr('Pošalji upozorenje', 'Send warning')
-              : action == 'restore'
-              ? context.tr('Ukini suspenziju', 'Lift suspension')
-              : context.tr('Suspenduj račun', 'Suspend account'),
-        ),
-        content: action == 'warn'
-            ? TextField(
-                controller: controller,
-                decoration: InputDecoration(
-                  labelText: context.tr('Razlog', 'Reason'),
-                ),
-                maxLines: 3,
-              )
-            : Text(user['name'].toString()),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('Otkaži', 'Cancel')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: Text(context.tr('Potvrdi', 'Confirm')),
-          ),
-        ],
-      ),
+    final warn = action == 'warn';
+    final reason = await showAdminReasonDialog(
+      context,
+      title: warn
+          ? context.tr('Pošalji upozorenje', 'Send warning')
+          : action == 'restore'
+          ? context.tr('Ukini suspenziju', 'Lift suspension')
+          : context.tr('Suspenduj račun', 'Suspend account'),
+      description: warn ? null : user['name'].toString(),
+      fieldLabel: warn ? context.tr('Razlog', 'Reason') : null,
+      required: warn,
     );
-    controller.dispose();
     if (!mounted || reason == null) return;
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await widget.api.adminRequest(
         'POST',
         '/admin/users/${user['id']}',
-        body: {'action': action, 'reason': reason},
+        body: {'action': action, if (reason.isNotEmpty) 'reason': reason},
       );
-      if (mounted) {
-        widget.onChanged?.call();
-        await reload();
-      }
+      if (!mounted) return;
+      widget.onChanged?.call();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            warn
+                ? context.tr('Upozorenje je poslano.', 'Warning sent.')
+                : action == 'restore'
+                ? context.tr('Suspenzija je ukinuta.', 'Suspension lifted.')
+                : context.tr('Račun je suspendovan.', 'Account suspended.'),
+          ),
+        ),
+      );
+      await reload();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        messenger.showSnackBar(
+          SnackBar(content: Text(adminErrorMessage(context, error))),
+        );
       }
     }
   }

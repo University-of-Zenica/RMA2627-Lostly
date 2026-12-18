@@ -211,6 +211,12 @@ class ApiRoutes {
       )(request),
     );
     router.get('/api/incidents', _protected(reportController.incidents));
+    router.post(
+      '/api/incidents/<id>/reply',
+      (Request request, String id) => _protected(
+        (request) => reportController.replyToIncident(request, id),
+      )(request),
+    );
     router.get(
       '/api/incidents/<id>',
       (Request request, String id) => _protected(

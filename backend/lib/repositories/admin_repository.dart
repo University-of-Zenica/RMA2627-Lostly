@@ -2,6 +2,16 @@ import 'package:postgres/postgres.dart';
 
 import '../services/media_storage.dart';
 
+/// Text shown to a user whose post was removed after it was flagged.
+const flagReasonLabels = {
+  'PERSONAL_DATA': 'Lični podaci na fotografiji',
+  'FAKE_REPORT': 'Lažna prijava',
+  'SPAM': 'Spam',
+  'WRONG_CATEGORY': 'Pogrešna kategorija',
+  'INAPPROPRIATE_CONTENT': 'Neprimjeren sadržaj',
+  'OTHER': 'Ostalo',
+};
+
 class AdminRepository {
   AdminRepository(this.db);
   final Connection db;
@@ -118,7 +128,10 @@ class AdminRepository {
           parameters: [
             rows.first[0],
             admin,
-            flags.map((r) => r[0]).toSet().join(', '),
+            [
+              for (final reason in flags.map((r) => r[0] as String).toSet())
+                flagReasonLabels[reason] ?? reason,
+            ].join(', '),
           ],
         );
       }
@@ -199,7 +212,8 @@ class AdminRepository {
         owner.name,owner.user_id::text,r.status,
         (SELECT count(*) FROM incident_photos p WHERE p.incident_id=i.incident_id),
         (SELECT count(*) FROM incidents prior JOIN item_reports pr ON pr.report_id=prior.report_id WHERE pr.user_id=r.user_id AND prior.created_at<i.created_at),
-        (SELECT count(*) FROM incidents prior JOIN item_reports pr ON pr.report_id=prior.report_id WHERE pr.user_id=r.user_id AND prior.created_at<i.created_at AND prior.status='DISMISSED')
+        (SELECT count(*) FROM incidents prior JOIN item_reports pr ON pr.report_id=prior.report_id WHERE pr.user_id=r.user_id AND prior.created_at<i.created_at AND prior.status='DISMISSED'),
+        i.info_request,i.info_reply,i.info_replied_at::text
       FROM incidents i JOIN users u ON u.user_id=i.user_id
       LEFT JOIN item_reports r ON r.report_id=i.report_id
       LEFT JOIN categories c ON c.category_id=r.category_id
@@ -234,6 +248,9 @@ class AdminRepository {
           'photoCount': r[19],
           'priorCount': r[20],
           'priorRejected': r[21],
+          'infoRequest': r[22],
+          'infoReply': r[23],
+          'infoRepliedAt': r[24],
         },
     ];
   }
@@ -254,9 +271,16 @@ class AdminRepository {
       parameters: [id, status],
     );
     if (rows.isEmpty) return false;
-    if (action == 'stolen' || action == 'remove') {
+    if (action == 'request_info') {
       await tx.execute(
-        "UPDATE item_reports SET status='CLOSED',closed_reason=\$2 WHERE report_id=\$1",
+        'UPDATE incidents SET info_request=\$2, info_reply=NULL, '
+        'info_replied_at=NULL WHERE incident_id=\$1',
+        parameters: [id, reason],
+      );
+    }
+    if ((action == 'stolen' || action == 'remove') && rows.first[0] != null) {
+      await tx.execute(
+        "UPDATE item_reports SET status='CLOSED',closed_reason=\$2 WHERE report_id=\$1 AND status='OPEN'",
         parameters: [
           rows.first[0],
           action == 'stolen' ? 'STOLEN' : 'MODERATION_REMOVED',

@@ -72,6 +72,12 @@ class AdminController {
         (reason != null && (reason is! String || reason.length > 2000))) {
       return jsonResponse(422, {});
     }
+    final note = (reason as String?)?.trim() ?? '';
+    if (note.isEmpty &&
+        ((resource == 'incidents' && action == 'request_info') ||
+            (resource == 'users' && action == 'warn'))) {
+      return jsonResponse(422, {'message': 'Unesite poruku.'});
+    }
     final bool saved;
     if (resource == 'moderation' &&
         const {'dismiss', 'remove'}.contains(action)) {
@@ -87,7 +93,7 @@ class AdminController {
         id,
         admin,
         action,
-        reason as String? ?? 'Upozorenje administratora',
+        note.isEmpty ? 'Upozorenje administratora' : note,
       );
     } else if (resource == 'incidents' &&
         const {
@@ -100,11 +106,16 @@ class AdminController {
         id,
         admin,
         action,
-        reason as String? ?? action,
+        note.isEmpty ? action : note,
       );
     } else {
       return jsonResponse(422, {});
     }
-    return jsonResponse(saved ? 200 : 409, {'updated': saved});
+    return jsonResponse(saved ? 200 : 409, {
+      'updated': saved,
+      if (!saved)
+        'message':
+            'Ova stavka je već obrađena. Osvježite listu i pokušajte ponovo.',
+    });
   }
 }

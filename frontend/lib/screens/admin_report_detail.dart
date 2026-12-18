@@ -94,3 +94,93 @@ class _AdminReportState extends State<_AdminReport> {
     ),
   );
 }
+
+/// Asks the administrator to confirm an action, optionally with a message.
+///
+/// Returns null when cancelled, otherwise the trimmed message ('' when the
+/// dialog has no text field). The dialog owns its text controller, so the
+/// field stays valid while the dialog animates closed.
+Future<String?> showAdminReasonDialog(
+  BuildContext context, {
+  required String title,
+  String? fieldLabel,
+  String? description,
+  bool required = false,
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _AdminReasonDialog(
+    title: title,
+    fieldLabel: fieldLabel,
+    description: description,
+    required: required,
+  ),
+);
+
+class _AdminReasonDialog extends StatefulWidget {
+  const _AdminReasonDialog({
+    required this.title,
+    required this.fieldLabel,
+    required this.description,
+    required this.required,
+  });
+  final String title;
+  final String? fieldLabel;
+  final String? description;
+  final bool required;
+
+  @override
+  State<_AdminReasonDialog> createState() => _AdminReasonDialogState();
+}
+
+class _AdminReasonDialogState extends State<_AdminReasonDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool get _canSubmit => !widget.required || _controller.text.trim().isNotEmpty;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.description != null) Text(widget.description!),
+        if (widget.description != null && widget.fieldLabel != null)
+          const SizedBox(height: 12),
+        if (widget.fieldLabel != null)
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLines: 3,
+            maxLength: 2000,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: widget.fieldLabel),
+          ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const LocalizedText('Odustani', 'Cancel'),
+      ),
+      FilledButton(
+        onPressed: _canSubmit
+            ? () => Navigator.pop(context, _controller.text.trim())
+            : null,
+        child: const LocalizedText('Potvrdi', 'Confirm'),
+      ),
+    ],
+  );
+}
+
+/// The server's message for an admin action, or a generic fallback.
+String adminErrorMessage(BuildContext context, Object error) =>
+    error is LostlyApiException && error.message.trim().isNotEmpty
+    ? error.message
+    : context.tr('Radnja nije uspjela.', 'The action failed.');

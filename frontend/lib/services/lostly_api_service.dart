@@ -860,6 +860,10 @@ class LostlyApiService {
   Future<Map<String, dynamic>> getIncident(String id) =>
       _request('GET', '/incidents/$id');
 
+  Future<void> replyToIncident(String id, String message) async {
+    await _request('POST', '/incidents/$id/reply', body: {'message': message});
+  }
+
   Future<void> updateReport({
     required String reportId,
     required String title,

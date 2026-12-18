@@ -348,8 +348,9 @@ class _ModerationDetailState extends State<_ModerationDetail> {
       if (mounted) Navigator.pop(context, true);
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.toString())));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(adminErrorMessage(context, error))),
+        );
         setState(() => busy = false);
       }
     }
@@ -462,8 +463,8 @@ class _ModerationDetailState extends State<_ModerationDetail> {
               onChanged: busy ? null : (v) => setState(() => warn = v ?? false),
               title: Text(
                 context.tr(
-                  'Pošalji autoru upozorenje s razlogom',
-                  'Send the author a warning with the reason',
+                  'Pri uklanjanju pošalji autoru upozorenje s razlogom',
+                  'When removing, send the author a warning with the reason',
                 ),
               ),
             ),

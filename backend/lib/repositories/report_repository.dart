@@ -631,7 +631,8 @@ class ReportRepository {
         i.occurred_at, i.created_at, i.status, i.report_id, r.type, c.name,
         u.name, u.city, i.location_lat::float8, i.location_lng::float8,
         CASE WHEN \$2::uuid IS NOT NULL THEN ARRAY(SELECT p.photo_url FROM incident_photos p
-          WHERE p.incident_id = i.incident_id ORDER BY p.position, p.created_at, p.photo_id) END
+          WHERE p.incident_id = i.incident_id ORDER BY p.position, p.created_at, p.photo_id) END,
+        i.info_request, i.info_reply, i.info_replied_at
       FROM incidents i JOIN users u ON u.user_id = i.user_id
       LEFT JOIN item_reports r ON r.report_id = i.report_id
       LEFT JOIN categories c ON c.category_id = r.category_id
@@ -659,9 +660,25 @@ class ReportRepository {
           'latitude': row[13],
           'longitude': row[14],
           'photos': id == null ? const [] : row[15],
+          'infoRequest': row[16],
+          'infoReply': row[17],
+          'infoRepliedAt': (row[18] as DateTime?)?.toIso8601String(),
         },
     ];
   }
+
+  /// Saves the reporter's answer to an administrator's request for more
+  /// information and puts the incident back in the review queue.
+  Future<bool> replyToIncident(
+    String userId,
+    String id,
+    String message,
+  ) async => (await _database.execute(
+    "UPDATE incidents SET info_reply = \$3, info_replied_at = NOW(), status = 'OPEN' "
+    "WHERE incident_id = \$2 AND user_id = \$1 AND status = 'NEEDS_INFO' "
+    'RETURNING incident_id',
+    parameters: [userId, id, message],
+  )).isNotEmpty;
 
   Future<bool> flagPotentialTheft({
     required String reportId,

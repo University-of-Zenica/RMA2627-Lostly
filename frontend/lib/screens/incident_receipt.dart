@@ -17,6 +17,7 @@ import '../models/item_report.dart';
 import '../navigation/lostly_navigation.dart';
 import '../services/lostly_api_service.dart';
 import '../theme/colors.dart';
+import 'admin_report_detail.dart' show showAdminReasonDialog;
 import 'incident_screen.dart';
 
 String _code(Map<String, dynamic> incident) =>
@@ -241,6 +242,30 @@ class IncidentReceipt extends StatelessWidget {
               isDecided ? _status(context, incident) : null,
               last: true,
             ),
+            if (incident['status'] == 'NEEDS_INFO' &&
+                (incident['infoRequest'] as String?)?.isNotEmpty == true) ...[
+              const SizedBox(height: 16),
+              incidentNotice(
+                context,
+                Icons.help_outline,
+                '${context.tr('Administrator traži dodatne podatke', 'An administrator needs more information')}: ${incident['infoRequest']}',
+                warning: true,
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: () => _reply(context),
+                icon: const Icon(Icons.reply_outlined),
+                label: const LocalizedText('Odgovori', 'Reply'),
+              ),
+            ] else if ((incident['infoReply'] as String?)?.isNotEmpty ==
+                true) ...[
+              const SizedBox(height: 16),
+              incidentNotice(
+                context,
+                Icons.mark_chat_read_outlined,
+                '${context.tr('Vaš odgovor', 'Your reply')}: ${incident['infoReply']}',
+              ),
+            ],
             if (kind == IncidentKind.theft) ...[
               const SizedBox(height: 16),
               incidentNotice(
@@ -291,6 +316,29 @@ class IncidentReceipt extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+extension on IncidentReceipt {
+  Future<void> _reply(BuildContext context) async {
+    final message = await showAdminReasonDialog(
+      context,
+      title: context.tr('Odgovor administratoru', 'Reply to administrator'),
+      description: incident['infoRequest'] as String?,
+      fieldLabel: context.tr('Vaš odgovor', 'Your reply'),
+      required: true,
+    );
+    if (message == null || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    final sent = context.tr('Odgovor je poslan.', 'Reply sent.');
+    try {
+      await api.replyToIncident(incident['id'] as String, message);
+      messenger.showSnackBar(SnackBar(content: Text(sent)));
+      navigator.pop();
+    } on LostlyApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 }
 
@@ -520,6 +568,11 @@ class _SafetyReportsState extends State<_SafetyReports> {
         if (mounted) await openIncidentPdf(context, entry);
       } else {
         await openIncidentReceipt(context, widget.api, id);
+        if (mounted) {
+          setState(() {
+            reports = widget.api.getIncidents();
+          });
+        }
       }
     } on LostlyApiException {
       if (mounted) {

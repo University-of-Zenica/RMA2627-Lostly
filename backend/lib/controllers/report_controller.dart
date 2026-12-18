@@ -287,6 +287,28 @@ class ReportController {
         : jsonResponse(200, result.single);
   }
 
+  Future<Response> replyToIncident(Request request, String id) async {
+    if (!_isUuid(id)) return jsonResponse(404, {});
+    final body = await requestBody(request);
+    final message = body?['message'];
+    if (message is! String ||
+        message.trim().isEmpty ||
+        message.trim().length > 2000) {
+      return jsonResponse(422, {'message': 'Unesite odgovor.'});
+    }
+    final saved = await _repository.replyToIncident(
+      request.context['userId']! as String,
+      id,
+      message.trim(),
+    );
+    if (!saved) {
+      return jsonResponse(409, {
+        'message': 'Za ovu prijavu se trenutno ne traže dodatni podaci.',
+      });
+    }
+    return jsonResponse(200, {'replied': true});
+  }
+
   Future<Response> flagPotentialTheft(Request request, String reportId) async {
     if (!_isUuid(reportId)) {
       return jsonResponse(400, {'message': 'ID prijave nije ispravan.'});
