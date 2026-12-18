@@ -144,23 +144,28 @@ file as `JWT_SECRET=<value>`.
 
 ### Administrator access
 
-Apply migration `027_admin_moderation.sql` using the normal database setup.
-Register or sign in with a regular Lostly account, then run this command from
-`backend/` using the email of the account you want to promote:
+Lostly has exactly one administrator account. Its credentials live in the
+ignored `backend/.env`:
+
+```
+ADMIN_NAME=Lostly Admin
+ADMIN_EMAIL=admin@example.com
+ADMIN_PASSWORD=<strong password>
+```
+
+`dart run bin/setup_database.dart` creates it automatically. To create it, or to
+apply a changed password, without running the rest of setup, run from
+`backend/`:
 
 ```powershell
-dart run bin/grant_admin.dart your-email@example.com
+dart run bin/create_admin.dart
 ```
 
-The command uses the database in your local `.env`. Alternatively, run this
-statement in the Supabase SQL editor connected to the same database:
+The command makes that account the only one with the `admin` role and adds a
+unique index so the database cannot hold a second administrator. There is no
+way to promote other accounts from the app or API.
 
-```sql
-UPDATE users SET role = 'admin'
-WHERE lower(email) = lower('your-email@example.com') AND is_active AND NOT suspended;
-```
-
-Sign out and sign in again using the account's existing password. Lostly opens
+Sign in with these credentials. Lostly opens
 the moderation dashboard automatically. Tap **User view** to use the normal
 app, then **Administration** in the profile to return to the dashboard.
 

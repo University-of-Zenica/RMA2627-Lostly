@@ -4,6 +4,7 @@ import 'package:postgres/postgres.dart';
 
 import 'package:lostly_api/backend.dart';
 
+import 'create_admin.dart' show ensureSingleAdmin;
 import 'seed_demo_photos.dart' show seedDemoPhotos;
 
 Future<void> main(List<String> arguments) async {
@@ -35,6 +36,10 @@ Future<void> main(List<String> arguments) async {
         await _recordMigration(transaction, name);
       });
       stdout.writeln('Applied $name');
+    }
+
+    if (await ensureSingleAdmin(database)) {
+      stdout.writeln('Administrator account is ready');
     }
 
     if (migrationsOnly) return;
