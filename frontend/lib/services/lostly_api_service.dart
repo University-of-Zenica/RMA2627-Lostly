@@ -675,6 +675,7 @@ class LostlyApiService {
     bool myGroups = false,
     LatLng? location,
     String? group,
+    String? communityId,
     double? radiusKm,
   }) async {
     final center = location ?? searchLocation;
@@ -691,6 +692,7 @@ class LostlyApiService {
       if (until != null) 'until': until.toUtc().toIso8601String(),
       ...?daysBack == null ? null : {'days_back': '$daysBack'},
       ...?group == null ? null : {'group': group},
+      'community_id': ?communityId,
       ...?radiusKm == null
           ? null
           : {

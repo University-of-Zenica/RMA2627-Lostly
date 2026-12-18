@@ -169,3 +169,6 @@ temp/
 *.stackdump
 npm-debug.log*
 yarn-debug.log*
+
+# Claude Code
+.claude/

@@ -241,6 +241,28 @@ void main() {
     });
   });
 
+  test('community filter sends the selected membership id', () async {
+    late Uri requestUri;
+    final api = LostlyApiService(
+      localStateStorage: MemoryLocalStateStorage(),
+      client: MockClient((request) async {
+        requestUri = request.url;
+        return _jsonResponse(200, {'reports': []});
+      }),
+    );
+    const filters = SearchFilters(
+      communityId: 'c0ffee00-0000-4000-8000-000000000001',
+      communityName: 'FER 2026',
+      radiusKm: null,
+    );
+    await filters.search(api, '');
+
+    expect(requestUri.queryParameters, {
+      'community_id': 'c0ffee00-0000-4000-8000-000000000001',
+    });
+    expect(filters.copyWith(clearCommunity: true).communityId, isNull);
+  });
+
   test('custom date and membership filters use the same request for count and results', () async {
     final requests = <Uri>[];
     final api = LostlyApiService(
@@ -871,9 +893,18 @@ void main() {
               return _jsonResponse(200, {
                 'categories': ['Novčanici i torbe', 'Ključevi'],
               });
-            case '/api/groups':
+            case '/api/communities/my':
               return _jsonResponse(200, {
-                'groups': ['FER 2026'],
+                'communities': [
+                  {
+                    'id': 'c0ffee00-0000-4000-8000-000000000001',
+                    'code': 'FER2026',
+                    'name': 'FER 2026',
+                    'category': 'university',
+                    'visibility': 'private',
+                    'membershipRole': 'member',
+                  },
+                ],
               });
             default:
               return _jsonResponse(404, {'message': 'Not found'});
@@ -961,8 +992,8 @@ void main() {
             return _jsonResponse(200, {'reports': [], 'count': 0});
           case '/api/categories':
             return _jsonResponse(200, {'categories': []});
-          case '/api/groups':
-            return _jsonResponse(200, {'groups': []});
+          case '/api/communities/my':
+            return _jsonResponse(200, {'communities': []});
           default:
             return _jsonResponse(404, {'message': 'Not found'});
         }

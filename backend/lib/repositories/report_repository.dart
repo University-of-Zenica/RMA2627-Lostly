@@ -336,6 +336,7 @@ class ReportRepository {
     bool oldest = false,
     bool myGroups = false,
     required String? group,
+    String? communityId,
     required double? radiusKm,
     required double latitude,
     required double longitude,
@@ -375,7 +376,12 @@ class ReportRepository {
       ')) <= \$6)) '
       'AND (\$10::timestamptz IS NULL OR r.created_at >= \$10) '
       'AND (\$11::timestamptz IS NULL OR r.created_at < \$11) '
-      'AND (NOT \$12::boolean OR EXISTS(SELECT 1 FROM group_members membership WHERE membership.group_id=r.group_id AND membership.user_id=\$9)) '
+      'AND (NOT \$12::boolean OR EXISTS(SELECT 1 FROM community_members membership '
+      'WHERE membership.community_id=r.community_id AND membership.user_id=\$9::uuid) '
+      'OR EXISTS(SELECT 1 FROM group_members membership WHERE membership.group_id=r.group_id AND membership.user_id=\$9::uuid)) '
+      'AND (\$14::uuid IS NULL OR (r.community_id = \$14::uuid AND EXISTS('
+      'SELECT 1 FROM community_members selected_membership '
+      'WHERE selected_membership.community_id = \$14::uuid AND selected_membership.user_id = \$9::uuid))) '
       'AND (\$13::text IS NULL OR EXISTS ('
       "SELECT 1 FROM string_to_table(r.location_name, ',') AS place "
       'WHERE lower(btrim(place)) = lower(\$13))) '
@@ -394,6 +400,7 @@ class ReportRepository {
         until,
         myGroups,
         city,
+        communityId,
       ],
     );
 

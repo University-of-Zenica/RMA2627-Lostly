@@ -55,6 +55,10 @@ class ReportController {
     final rawDaysBack = request.url.queryParameters['days_back'];
     final daysBack = rawDaysBack == null ? null : int.tryParse(rawDaysBack);
     final group = request.url.queryParameters['group']?.trim();
+    final communityId = request.url.queryParameters['community_id']?.trim();
+    if (communityId != null && communityId.isNotEmpty && !isUuid(communityId)) {
+      return jsonResponse(400, {'message': 'Nepoznata zajednica.'});
+    }
     final rawRadiusKm = request.url.queryParameters['radius_km'];
     final radiusKm = rawRadiusKm == null ? null : double.tryParse(rawRadiusKm);
     final latitude = double.tryParse(
@@ -109,6 +113,9 @@ class ReportController {
       category: category,
       daysBack: daysBack,
       group: group == null || group.isEmpty ? null : group,
+      communityId: communityId == null || communityId.isEmpty
+          ? null
+          : communityId,
       city: city == null || city.isEmpty ? null : city,
       radiusKm: radiusKm,
       latitude: latitude,

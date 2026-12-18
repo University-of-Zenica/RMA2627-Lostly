@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../models/community.dart';
 import '../models/item_report.dart';
 import '../models/lostly_user.dart';
 import '../navigation/lostly_navigation.dart';
@@ -585,7 +586,8 @@ class SearchFilters {
     this.dates,
     this.myGroups = false,
     this.center,
-    this.group,
+    this.communityId,
+    this.communityName,
     this.radiusKm = 2,
   });
 
@@ -599,7 +601,10 @@ class SearchFilters {
   DateTime? get until => dates == null
       ? null
       : DateTime(dates!.end.year, dates!.end.month, dates!.end.day + 1);
-  final String? group;
+
+  /// Samo zajednice čiji je korisnik trenutno član.
+  final String? communityId;
+  final String? communityName;
   final double? radiusKm;
 
   Future<List<ItemReport>> search(
@@ -613,7 +618,7 @@ class SearchFilters {
       status: status,
       city: city,
       category: category,
-      group: group,
+      communityId: communityId,
       myGroups: myGroups,
       daysBack: daysBack == 1 ? null : daysBack,
       from: daysBack == 1 ? today : dates?.start,
@@ -631,7 +636,8 @@ class SearchFilters {
     String? city,
     String? category,
     int? daysBack,
-    String? group,
+    String? communityId,
+    String? communityName,
     double? radiusKm,
     DateTimeRange? dates,
     bool clearDates = false,
@@ -641,7 +647,7 @@ class SearchFilters {
     bool clearStatus = false,
     bool clearCategory = false,
     bool clearDaysBack = false,
-    bool clearGroup = false,
+    bool clearCommunity = false,
   }) => SearchFilters(
     city: city ?? this.city,
     status: clearStatus ? null : status ?? this.status,
@@ -650,7 +656,8 @@ class SearchFilters {
     myGroups: myGroups ?? this.myGroups,
     dates: clearDates || daysBack != null ? null : dates ?? this.dates,
     daysBack: clearDaysBack || dates != null ? null : daysBack ?? this.daysBack,
-    group: clearGroup ? null : group ?? this.group,
+    communityId: clearCommunity ? null : communityId ?? this.communityId,
+    communityName: clearCommunity ? null : communityName ?? this.communityName,
     radiusKm: clearRadius ? null : radiusKm ?? this.radiusKm,
   );
 }
@@ -820,11 +827,13 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
                       onRemove: () =>
                           _changeFilters((f) => f.copyWith(clearDates: true)),
                     ),
-                  if (_filters.group != null)
+                  if (_filters.communityId != null)
                     _ActiveFilterChip(
-                      label: _filters.group!,
+                      label:
+                          _filters.communityName ??
+                          context.tr('Zajednica', 'Community'),
                       onRemove: () => _changeFilters(
-                        (filters) => filters.copyWith(clearGroup: true),
+                        (filters) => filters.copyWith(clearCommunity: true),
                       ),
                     ),
                   if (_filters.radiusKm != null)
@@ -1433,7 +1442,7 @@ class _SearchFiltersSheet extends StatefulWidget {
 class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
   late SearchFilters _filters;
   late final Future<List<String>> _categories;
-  late final Future<List<String>> _groups;
+  late final Future<List<CommunitySummary>> _communities;
   int? _count;
   var _countRequest = 0;
   static const _radii = <double?>[0.5, 1, 2, 5, 10, 25, null];
@@ -1444,7 +1453,7 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
     super.initState();
     _filters = widget.initialFilters;
     _categories = widget.api.getCategories();
-    _groups = widget.api.getGroups();
+    _communities = widget.api.getMyCommunities();
     _refreshCount();
   }
 
@@ -1741,8 +1750,8 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                     ),
                     const _FilterHeading('Zajednica', 'Community'),
                     const SizedBox(height: 8),
-                    FutureBuilder<List<String>>(
-                      future: _groups,
+                    FutureBuilder<List<CommunitySummary>>(
+                      future: _communities,
                       builder: (context, snapshot) {
                         if (snapshot.hasError) {
                           return const LocalizedText(
@@ -1765,21 +1774,23 @@ class _SearchFiltersSheetState extends State<_SearchFiltersSheet> {
                                 'Sve zajednice',
                                 'All communities',
                               ),
-                              selected: _filters.group == null,
-                              onSelected: (_) =>
-                                  _change((f) => f.copyWith(clearGroup: true)),
+                              selected: _filters.communityId == null,
+                              onSelected: (_) => _change(
+                                (f) => f.copyWith(clearCommunity: true),
+                              ),
                             ),
-                            for (final group in snapshot.data!)
+                            for (final community in snapshot.data!)
                               ChoiceChip(
-                                label: Text(group),
-                                selected: _filters.group == group,
+                                label: Text(community.name),
+                                selected: _filters.communityId == community.id,
                                 onSelected: (_) => _change(
-                                  (filters) => filters.copyWith(
-                                    group: _filters.group == group
-                                        ? null
-                                        : group,
-                                    clearGroup: _filters.group == group,
-                                  ),
+                                  (filters) =>
+                                      _filters.communityId == community.id
+                                      ? filters.copyWith(clearCommunity: true)
+                                      : filters.copyWith(
+                                          communityId: community.id,
+                                          communityName: community.name,
+                                        ),
                                 ),
                               ),
                           ],
@@ -1978,7 +1989,7 @@ int _activeFilterCount(SearchFilters filters) =>
     (filters.status == null ? 0 : 1) +
     (filters.category == null ? 0 : 1) +
     (filters.daysBack == null && filters.dates == null ? 0 : 1) +
-    (filters.group == null ? 0 : 1) +
+    (filters.communityId == null ? 0 : 1) +
     (filters.radiusKm == null ? 0 : 1);
 
 String _dateFilterLabel(BuildContext context, int days) => switch (days) {
